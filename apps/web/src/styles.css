@@ -286,6 +286,31 @@ footer {
 .state .btn {
   margin-top: 12px;
 }
+.reminder-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.reminder-footer p {
+  margin: 0 0 4px;
+  font-weight: 650;
+}
+.reminder-settings {
+  margin-top: 20px;
+  padding: 20px;
+}
+.reminder-settings h2 {
+  margin: 0 0 14px;
+  font-size: 18px;
+}
+.reminder-setting-controls .actions {
+  flex-wrap: wrap;
+}
+.reminder-setting-controls input {
+  width: 128px;
+}
 .error {
   color: #87362d;
   background: #fff1ec;

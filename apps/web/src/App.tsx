@@ -6,6 +6,7 @@ import { Button } from "./components/ui/Button";
 import { Deployments } from "./Deployments";
 import { Partners } from "./Partners";
 import { Employees } from "./Employees";
+import { canViewReminders, Reminders } from "./Reminders";
 import {
   authorizedDraft,
   EmployeeDraftContext,
@@ -66,14 +67,16 @@ export function App() {
   const canViewEmployees = user?.grants.includes("employee.view");
   const canViewPartners = user?.grants.includes("partner.view");
   const canCreatePartners = user?.grants.includes("partner.create");
+  const canViewDeployments = user?.grants.includes("deployment.view");
+  const canOpenReminders = user && (canViewReminders(user) || user.grants.includes("monitoring.manage"));
   const partnerHome = canViewPartners ? "/partners" : "/partners/new";
-  const home =
-    canViewEmployees || (!canViewPartners && !canCreatePartners)
-      ? "/employees"
-      : partnerHome;
+  const home = canViewEmployees ? "/employees"
+    : canViewPartners || canCreatePartners ? partnerHome
+    : canOpenReminders ? "/reminders" : "/employees";
   const path = location.pathname === "/" ? home : location.pathname;
   const deployments = /^\/deployments(?:\/|$)/.test(path);
   const partners = /^\/partners(?:\/|$)/.test(path);
+  const reminders = /^\/reminders(?:\/|$)/.test(path);
 
   return (
     <>
@@ -98,12 +101,12 @@ export function App() {
         </div>
       </header>
       <main>
-        {user && (canViewEmployees || canViewPartners || canCreatePartners) && (
+        {user && (canViewEmployees || canViewPartners || canCreatePartners || canViewDeployments || canOpenReminders) && (
           <nav className="module-nav" aria-label="Staff modules">
             {canViewEmployees && (
               <a
                 href="/employees"
-                aria-current={!partners && !deployments ? "page" : undefined}
+                aria-current={!partners && !deployments && !reminders ? "page" : undefined}
               >
                 Employees
               </a>
@@ -116,7 +119,8 @@ export function App() {
                 {canViewPartners ? "Business partners" : "Add partner"}
               </a>
             )}
-            {user.grants.includes("deployment.view") && <a href="/deployments" aria-current={deployments ? "page" : undefined}>Deployments</a>}
+            {canViewDeployments && <a href="/deployments" aria-current={deployments ? "page" : undefined}>Deployments</a>}
+            {canOpenReminders && <a href="/reminders" aria-current={reminders ? "page" : undefined}>Contract expiration</a>}
           </nav>
         )}
         {error && (
@@ -160,6 +164,8 @@ export function App() {
               </Button>
             </form>
           </section>
+        ) : reminders ? (
+          <Reminders user={user} />
         ) : deployments ? (
           <Deployments user={user} />
         ) : partners ? (

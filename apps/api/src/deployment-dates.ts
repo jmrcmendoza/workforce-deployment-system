@@ -1,13 +1,15 @@
 import type { Assignment } from "@wdms/shared";
 
-export function officeDate() {
-  const date = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Manila",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-  return new Date(date + "T00:00:00Z");
+const officeCalendar = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Manila",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export const millisecondsPerDay = 86_400_000;
+export function officeDate(now = new Date()) {
+  return new Date(officeCalendar.format(now) + "T00:00:00Z");
 }
 
 export function assignmentStatus(

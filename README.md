@@ -46,6 +46,8 @@ pnpm build
 
 Open **Deployments** with deployment, employee and partner read grants to inspect placements. HR can book active employees at active partners, extend planned dates, and record a final occupied day before today. Dates are inclusive; a completed placement retains its planned end. Overlapping employee periods return a conflict. The deployment migration reports existing conflicting IDs for review before adding its exclusion constraint.
 
+Open **Contract expiration** to see deployments that are expiring soon or overdue. The API checks on startup and at midnight Manila time. The lead time defaults to 14 calendar days. The stock HR role can view reminders. Provision an account with `pnpm account <username> administrator` using the password prompt pattern above to manage the lead time.
+
 ### Project local database
 
 The project container is `wdms-postgres-local` (PostgreSQL 17), bound to `127.0.0.1:55432` with persistent volume `wdms-postgres-local`. Start it after restarting Docker Desktop:

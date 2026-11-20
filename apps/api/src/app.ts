@@ -3,12 +3,13 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { Prisma } from "../generated/prisma/client.ts";
-import type { Grant, SessionUser } from "@wdms/shared";
+import { reminderReadGrants, type Grant, type SessionUser } from "@wdms/shared";
 import type { Database } from "./db.ts";
 import { assignmentHistory, changes, fields, filters, listEmployees, statusChange, updateEmployee } from "./employees.ts";
 import { partnerFields, partnerChanges, updatePartner, partnerRoster } from "./partners.ts";
 import { booking, editBooking, completion, deploymentFilters, listDeployments, createDeployment, changeDeployment, serializeDeployment } from "./deployments.ts";
 import { currentUser, signIn, signOut } from "./session.ts";
+import { getReminderSettings, listReminders, reminderQuery, reminderSettings, systemClock, updateReminderSettings, type Clock } from "./expiration.ts";
 
 async function jsonBody(c: Context) {
   if (c.req.header("content-type")?.split(";")[0].trim() !== "application/json") {
@@ -22,7 +23,7 @@ function requireGrant(user: SessionUser, grant: Grant) {
 }
 const uuid = z.string().uuid();
 
-export function createApp(db: Database) {
+export function createApp(db: Database, clock: Clock = systemClock) {
   const app = new Hono<{ Variables: { user: SessionUser } }>().basePath("/api");
   app.use("*", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
   app.use("*", bodyLimit({ maxSize: 16_384, onError: c => c.json({ error: "Request is too large." }, 413) }));
@@ -33,6 +34,20 @@ export function createApp(db: Database) {
   app.use("*", async (c, next) => { c.set("user", await currentUser(c, db)); await next(); });
   app.get("/session", c => c.json(c.get("user")));
   app.delete("/session", async c => { await signOut(c, db); return c.body(null, 204); });
+  app.get("/reminders", async c => {
+    for (const grant of reminderReadGrants) requireGrant(c.get("user"), grant);
+    const { kind } = reminderQuery.parse(c.req.query());
+    return c.json(await listReminders(db, kind, clock));
+  });
+  app.get("/settings/reminders", async c => {
+    requireGrant(c.get("user"), "monitoring.manage");
+    return c.json(await getReminderSettings(db));
+  });
+  app.patch("/settings/reminders", async c => {
+    requireGrant(c.get("user"), "monitoring.manage");
+    const settings = reminderSettings.parse(await jsonBody(c));
+    return c.json(await updateReminderSettings(db, settings, clock));
+  });
   app.get("/employees", async c => {
     requireGrant(c.get("user"), "employee.view");
     return c.json(await listEmployees(db, filters.parse(c.req.query())));
@@ -120,15 +135,15 @@ export function createApp(db: Database) {
   });
   app.post("/deployments", async c => {
     deploymentAccess(c.get("user"), "deployment.create");
-    return c.json(await createDeployment(db, booking.parse(await jsonBody(c))), 201);
+    return c.json(await createDeployment(db, booking.parse(await jsonBody(c)), clock), 201);
   });
   app.patch("/deployments/:id", async c => {
     deploymentAccess(c.get("user"), "deployment.edit");
-    return c.json(await changeDeployment(db, uuid.parse(c.req.param("id")), editBooking.parse(await jsonBody(c))));
+    return c.json(await changeDeployment(db, uuid.parse(c.req.param("id")), editBooking.parse(await jsonBody(c)), clock));
   });
   app.post("/deployments/:id/complete", async c => {
     deploymentAccess(c.get("user"), "deployment.manage");
-    return c.json(await changeDeployment(db, uuid.parse(c.req.param("id")), completion.parse(await jsonBody(c))));
+    return c.json(await changeDeployment(db, uuid.parse(c.req.param("id")), completion.parse(await jsonBody(c)), clock));
   });
   app.onError((err, c) => {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);

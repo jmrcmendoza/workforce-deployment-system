@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { deploymentStatuses, type Deployment } from "@wdms/shared";
 import type { Database } from "./db.ts";
 import { officeDate, assignmentStatus } from "./deployment-dates.ts";
+import { refreshDeploymentReminder, systemClock, withReminderWrite, type Clock } from "./expiration.ts";
 
 export const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(value + "T00:00:00Z");
@@ -32,36 +33,42 @@ export async function listDeployments(db: Database, filters: z.infer<typeof depl
   const today = officeDate();
   return rows.map(row => serializeDeployment(row, today)).filter(row => !filters.status || row.status === filters.status);
 }
-export async function createDeployment(db: Database, input: z.infer<typeof booking>) {
-  return db.$transaction(async tx => {
+export async function createDeployment(db: Database, input: z.infer<typeof booking>, clock: Clock = systemClock) {
+  return withReminderWrite(db, clock, async (tx, run) => {
     await tx.$queryRaw`SELECT id FROM "Employee" WHERE id = ${input.employeeId}::uuid FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "Partner" WHERE id = ${input.partnerId}::uuid FOR UPDATE`;
     const employee = await tx.employee.findUnique({ where: { id: input.employeeId } });
     const partner = await tx.partner.findUnique({ where: { id: input.partnerId } });
     if (!employee || !partner) throw new HTTPException(404, { message: "Employee or partner not found." });
     if (employee.status !== "Active" || partner.status !== "Active") throw new HTTPException(409, { message: "Choose an active employee and partner." });
-    return serializeDeployment(await tx.deployment.create({ data: { ...input, start: asDate(input.start), end: asDate(input.end) }, include }));
+    const row = await tx.deployment.create({ data: { ...input, start: asDate(input.start), end: asDate(input.end) }, include });
+    await refreshDeploymentReminder(tx, run, row);
+    return serializeDeployment(row, run.officeToday);
   });
 }
-export async function changeDeployment(db: Database, id: string, input: z.infer<typeof editBooking> | z.infer<typeof completion>) {
-  return db.$transaction(async tx => {
+export async function changeDeployment(db: Database, id: string, input: z.infer<typeof editBooking> | z.infer<typeof completion>, clock: Clock = systemClock) {
+  return withReminderWrite(db, clock, async (tx, run) => {
     await tx.$queryRaw`SELECT id FROM "Deployment" WHERE id = ${id}::uuid FOR UPDATE`;
     const row = await tx.deployment.findUniqueOrThrow({ where: { id }, include });
     if ("completedOn" in input) {
       if (row.completedOn) {
-        if (day(row.completedOn) === input.completedOn) return serializeDeployment(row);
+        if (day(row.completedOn) === input.completedOn) return serializeDeployment(row, run.officeToday);
         throw new HTTPException(409, { message: "Completion is already recorded." });
       }
       const actual = asDate(input.completedOn);
-      if (actual < row.start || actual > row.end || actual >= officeDate()) throw new HTTPException(400, { message: "Completion must be within the planned period and before today." });
-      return serializeDeployment(await tx.deployment.update({ where: { id }, data: { completedOn: actual }, include }));
+      if (actual < row.start || actual > row.end || actual >= run.officeToday) throw new HTTPException(400, { message: "Completion must be within the planned period and before today." });
+      const completed = await tx.deployment.update({ where: { id }, data: { completedOn: actual }, include });
+      await refreshDeploymentReminder(tx, run, completed);
+      return serializeDeployment(completed, run.officeToday);
     }
     if (row.completedOn) throw new HTTPException(409, { message: "Completed deployments cannot be edited." });
     const start = input.start ? asDate(input.start) : row.start;
     const end = input.end ? asDate(input.end) : row.end;
     if (end < start) throw new HTTPException(400, { message: "End must be on or after start." });
-    return serializeDeployment(await tx.deployment.update({ where: { id }, data: {
+    const edited = await tx.deployment.update({ where: { id }, data: {
       ...(input.start && { start }), ...(input.end && { end }), ...(input.notes !== undefined && { notes: input.notes }),
-    }, include }));
+    }, include });
+    if (input.start || input.end) await refreshDeploymentReminder(tx, run, edited);
+    return serializeDeployment(edited, run.officeToday);
   });
 }

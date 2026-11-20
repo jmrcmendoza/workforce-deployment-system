@@ -44,8 +44,35 @@ model Deployment {
   notes       String?   @db.VarChar(4000)
   employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   partner     Partner   @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  reminder    ReminderResult?
   @@index([employeeId, end])
   @@index([partnerId, end])
+}
+
+enum ReminderKind {
+  expiring
+  expired
+}
+
+model ReminderSetting {
+  id       Int @id @default(1)
+  leadDays Int @default(14)
+}
+
+model ReminderResult {
+  deploymentId  String       @id @db.Uuid
+  kind          ReminderKind
+  end           DateTime     @db.Date
+  daysRemaining Int
+  deployment    Deployment   @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  @@index([kind, end, deploymentId])
+}
+
+model ReminderRunState {
+  id         Int      @id @default(1)
+  officeDate DateTime @db.Date
+  checkedAt  DateTime @db.Timestamptz(3)
 }
 model Role {
   name     String    @id

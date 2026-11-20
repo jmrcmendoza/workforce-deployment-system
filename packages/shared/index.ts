@@ -3,9 +3,34 @@ export type EmployeeStatus = typeof statuses[number];
 
 export const employeeGrants = ["employee.view", "employee.create", "employee.edit", "employee.manage", "deployment.view"] as const;
 export const partnerGrants = ["partner.view", "partner.create", "partner.edit", "partner.manage"] as const;
-export const allGrants = [...employeeGrants, ...partnerGrants, "deployment.create", "deployment.edit", "deployment.manage"] as const;
+export const allGrants = [...employeeGrants, ...partnerGrants, "deployment.create", "deployment.edit", "deployment.manage", "monitoring.view", "monitoring.manage"] as const;
 export type Grant = typeof allGrants[number];
 export interface SessionUser { accountId: string; username: string; grants: Grant[] }
+
+export const reminderKinds = ["expiring", "expired"] as const;
+export type ReminderKind = typeof reminderKinds[number];
+export const maxReminderLeadDays = 2_147_483_647;
+export const reminderReadGrants = ["monitoring.view", "deployment.view", "employee.view", "partner.view"] as const;
+export interface ReminderSettings { leadDays: number }
+export interface ReminderRow {
+  deploymentId: string;
+  employeeId: string;
+  employeeIdentifier: string;
+  employeeName: string;
+  partnerId: string;
+  partnerName: string;
+  end: string;
+  daysRemaining: number;
+}
+export interface ReminderSnapshot {
+  checkedAt: string | null;
+  officeDate: string | null;
+  status: "current" | "stale" | "unavailable";
+}
+export interface ReminderList extends ReminderSnapshot {
+  kind: ReminderKind;
+  rows: ReminderRow[];
+}
 export interface Employee {
   id: string;
   identifier: string;

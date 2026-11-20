@@ -1,6 +1,7 @@
 # Contract expiration monitoring — design
 
-**Status** Draft for review · 2026-11-21 · WDMS module 04  
+**Status** Implemented locally · 2026-11-21 · WDMS module 04
+
 **Source** [WDMS MVP Implementation Plan v1.0](https://chatgpt.com/library?file_id=libfile_29e537ead5288191abd8d2adbffc9d3f&account_id=personal)  
 **Working base** Local main checkout including in-progress files. Evidence below is from source inspection.  
 **Depends on** Deployment lifecycle and office date, authenticated reads and administrative settings. Runs inside the backend service.
@@ -11,7 +12,7 @@ The backend checks deployment end dates every day, including days when nobody op
 
 ## Rule and daily processing
 
-The shared reminder lead time defaults to 14 calendar days. An authorized administrator may change it. Proposed validation accepts a non-negative whole number of days. Confirm the upper bound, office time zone and daily run time before implementation. Use one office date per run.
+The shared reminder lead time defaults to 14 calendar days. An authorized administrator may set it to a whole number from 0 through 2,147,483,647, the PostgreSQL integer limit. Each run uses one Asia/Manila office date.
 
 | Condition | In-app result |
 |---|---|
@@ -19,7 +20,7 @@ The shared reminder lead time defaults to 14 calendar days. An authorized admini
 | Deployment is Expired | Expired |
 | Upcoming, Completed, or Active outside the window | Neither list |
 
-Run the scheduler in the backend service. Proposed design reconciles the current result set by deployment key in one transaction and records the last successful office date. A retry for the same day must produce the same result. If the host missed a run, reconcile on startup. A failed run keeps the last successful result and timestamp. Refresh affected results after a booking, renewal or completion and recompute after a threshold change. The dashboard and monitoring screen read the same results and expose their last successful check time.
+The backend scheduler checks on startup and at midnight Asia/Manila. It retries a failed check after one minute. Each full reconciliation replaces the result set by deployment key and records the last successful office date and time in one transaction. A failed run preserves the previous result and timestamp. A booking, renewal or completion refreshes the affected result when the office date already has a snapshot and performs a full reconciliation when it needs one. A threshold change recomputes all results. Module 06 will use the same committed results and timestamp for the dashboard.
 
 ## API and interface
 
@@ -40,7 +41,7 @@ Use one global lead time and a daily reconciliation with a clock supplied by the
 | EXP-2 | Publish one atomic result per deployment and recover missed runs | Proposed ReminderSetting, ReminderResult and ReminderRunState models store lead time, keyed rows and last successful office date/time. |
 | EXP-3 | Expose the monitoring lists and settings | GET /api/reminders?kind=expiring|expired returns rows and checkedAt. GET/PATCH /api/settings/reminders returns or changes {leadDays}. |
 
-A reminder response contains kind, checkedAt, officeDate and rows. Each named row includes deploymentId, employee identifier/name, partner name, end date and a signed days-remaining value. Settings use monitoring.manage. Named list access uses monitoring.view and the grants for the linked employee, partner and deployment details.
+A reminder response contains kind, checkedAt, officeDate, status and rows. Status is current, stale or unavailable. Each named row includes deploymentId, employee identifier and name, partner name, end date and signed daysRemaining. Settings use monitoring.manage. Named list access uses monitoring.view and the grants for the linked employee, partner and deployment details. The stock HR role can read the lists. The administrator bootstrap role can also manage the setting.
 
 Example data for the module contract:
 
@@ -50,7 +51,7 @@ Example data for the module contract:
 
 ## Data flow and consistency
 
-The scheduler captures one office date, obtains the reconciliation lock and loads the threshold and placements. In one transaction it writes result rows and advances the success marker. The list and dashboard read that snapshot. A rollback preserves the previous timestamp and rows.
+The scheduler obtains the reconciliation lock, captures the office date and loads the threshold and placements. In one transaction it writes result rows and advances the success marker. The list reads the marker and rows from one consistent database snapshot. A rollback preserves the previous timestamp and rows.
 
 ## Expected file changes
 
@@ -78,9 +79,5 @@ The scheduler captures one office date, obtains the reconciliation lock and load
 | EXP-1 | At January 1 test ends on December 31, January 1, January 15 and January 16. Include an upcoming placement and an explicitly completed one. Repeat at N=0. | At N=14 the four dates yield expired, expiring, expiring and no flag. Completed and upcoming placements stay out. |
 | EXP-2 | Run twice on the same day, roll back a simulated failure midway, advance a day during downtime and restart. Overlap a renewal with an in-flight reconciliation. | Retries preserve unique rows. A failed run leaves its predecessor visible. Startup catches up without a browser and a renewal cannot leave an obsolete reminder. |
 | EXP-3 | Change 14 to 7 and reload the list. Try a negative value and an unauthorized PATCH. Simulate a stale snapshot and one without a successful run. | The list reflects the new threshold, invalid settings return 400, and denied writes leave the previous value intact. |
-
-## Open decision
-
-Proposed daily run is after midnight Asia/Manila. Confirm the run time and allowed upper limit. A zero-day lead time means due today.
 
 [Companion implementation plan](../plans/2026-11-21-04-contract-expiration-monitoring.md) · [Project scope and exclusions](../../mvp-plan.md)
