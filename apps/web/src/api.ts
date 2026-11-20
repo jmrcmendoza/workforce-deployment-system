@@ -22,8 +22,10 @@ export async function api<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
-    if (res.status === 401 && path !== "/session")
+    if (res.status === 401 && path !== "/session" && !signal?.aborted)
       window.dispatchEvent(new Event("session-expired"));
+    if (res.status === 403 && path !== "/session" && !signal?.aborted)
+      window.dispatchEvent(new Event("access-denied"));
     const detail = await res.json().catch(() => ({}));
     throw new ApiError(
       detail.error ?? "Unable to complete the request.",
@@ -39,7 +41,7 @@ export function message(error: unknown) {
 }
 export function useResource<T>(
   path: string,
-): { value?: T; error?: string } {
+) {
   const [result, setResult] = useState<{
     path: string;
     value?: T;
@@ -57,5 +59,10 @@ export function useResource<T>(
       });
     return () => controller.abort();
   }, [path]);
-  return result?.path === path ? result : {};
+  const current = result?.path === path ? result : undefined;
+  return {
+    value: current?.value,
+    error: current?.error,
+    setValue: (value: T) => setResult({ path, value }),
+  };
 }

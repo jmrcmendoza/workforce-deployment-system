@@ -438,6 +438,7 @@ dd {
 }
 .module-nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 20px;
   margin-bottom: 26px;
   border-bottom: 1px solid #d7e0d9;
@@ -458,4 +459,51 @@ dd {
 }
 .partner-roster h2 {
   padding: 20px 20px 14px;
+}
+.admin-nav {
+  margin-top: -10px;
+}
+.admin-editor {
+  margin-bottom: 20px;
+}
+.admin-role-name,
+.admin-notice {
+  margin-bottom: 20px;
+}
+.admin-role-name {
+  max-width: 440px;
+}
+.grant-group {
+  border: 1px solid #d7e0d9;
+  border-radius: 7px;
+  padding: 6px 14px 12px;
+}
+.grant-group legend {
+  padding: 0 5px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.check-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.check-control input {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  accent-color: #285d49;
+}
+.dashboard-totals {
+  margin: 22px 0;
+}
+.dashboard-totals dd {
+  font-size: 23px;
+  font-weight: 650;
+}
+.dashboard-check {
+  font-size: 14px;
+  color: #536759;
 }

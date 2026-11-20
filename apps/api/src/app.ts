@@ -1,15 +1,17 @@
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { Prisma } from "../generated/prisma/client.ts";
-import { reminderReadGrants, type Grant, type SessionUser } from "@wdms/shared";
+import { deploymentLinkGrants, reminderReadGrants, type Grant, type SessionUser } from "@wdms/shared";
 import type { Database } from "./db.ts";
 import { assignmentHistory, changes, fields, filters, listEmployees, statusChange, updateEmployee } from "./employees.ts";
 import { partnerFields, partnerChanges, updatePartner, partnerRoster } from "./partners.ts";
 import { booking, editBooking, completion, deploymentFilters, listDeployments, createDeployment, changeDeployment, serializeDeployment } from "./deployments.ts";
 import { currentUser, signIn, signOut } from "./session.ts";
 import { getReminderSettings, listReminders, reminderQuery, reminderSettings, systemClock, updateReminderSettings, type Clock } from "./expiration.ts";
+import { accountChanges, accountUsername, createAccount, listAccounts, listRoles, newAccount, newRole, roleChanges, updateAccount } from "./roles.ts";
+import { readDashboard } from "./dashboard.ts";
 
 async function jsonBody(c: Context) {
   if (c.req.header("content-type")?.split(";")[0].trim() !== "application/json") {
@@ -22,18 +24,41 @@ function requireGrant(user: SessionUser, grant: Grant) {
   if (!user.grants.includes(grant)) throw new HTTPException(403, { message: "Your account does not have permission for this action." });
 }
 const uuid = z.string().uuid();
+type AppEnv = { Variables: { user: SessionUser } };
+const administrationOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
+  requireGrant(c.get("user"), "administration.manage");
+  await next();
+};
 
 export function createApp(db: Database, clock: Clock = systemClock) {
-  const app = new Hono<{ Variables: { user: SessionUser } }>().basePath("/api");
+  const app = new Hono<AppEnv>().basePath("/api");
   app.use("*", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
   app.use("*", bodyLimit({ maxSize: 16_384, onError: c => c.json({ error: "Request is too large." }, 413) }));
   app.post("/session", async c => {
-    const input = z.object({ username: z.string().trim().min(1).max(128), password: z.string().min(1).max(1024) }).parse(await jsonBody(c));
+    const input = z.object({ username: accountUsername, password: z.string().min(1).max(1024) }).parse(await jsonBody(c));
     return c.json(await signIn(c, db, input.username, input.password));
   });
   app.use("*", async (c, next) => { c.set("user", await currentUser(c, db)); await next(); });
   app.get("/session", c => c.json(c.get("user")));
   app.delete("/session", async c => { await signOut(c, db); return c.body(null, 204); });
+  app.use("/roles/*", administrationOnly);
+  app.use("/users/*", administrationOnly);
+  app.get("/roles", async c => c.json(await listRoles(db)));
+  app.post("/roles", async c => c.json(await db.role.create({ data: newRole.parse(await jsonBody(c)) }), 201));
+  app.patch("/roles/:name", async c => {
+    const data = roleChanges.parse(await jsonBody(c));
+    return c.json(await db.role.update({ where: { name: c.req.param("name") }, data }));
+  });
+  app.get("/users", async c => c.json(await listAccounts(db)));
+  app.post("/users", async c => c.json(await createAccount(db, newAccount.parse(await jsonBody(c))), 201));
+  app.patch("/users/:id", async c => {
+    const id = uuid.parse(c.req.param("id"));
+    return c.json(await updateAccount(db, id, accountChanges.parse(await jsonBody(c))));
+  });
+  app.get("/dashboard", async c => {
+    requireGrant(c.get("user"), "dashboard.view");
+    return c.json(await readDashboard(db, clock));
+  });
   app.get("/reminders", async c => {
     for (const grant of reminderReadGrants) requireGrant(c.get("user"), grant);
     const { kind } = reminderQuery.parse(c.req.query());
@@ -123,7 +148,7 @@ export function createApp(db: Database, clock: Clock = systemClock) {
     return c.json(await listDeployments(db, { partnerId: id, status: query.status }));
   });
   function deploymentAccess(user: SessionUser, action: Grant) {
-    for (const grant of [action, "employee.view", "partner.view"] as const) requireGrant(user, grant);
+    for (const grant of [action, ...deploymentLinkGrants]) requireGrant(user, grant);
   }
   app.get("/deployments", async c => {
     deploymentAccess(c.get("user"), "deployment.view");
@@ -156,10 +181,15 @@ export function createApp(db: Database, clock: Clock = systemClock) {
     if (detail.includes("23P01") || detail.includes("deployment_employee_period_exclusion")) return c.json({ error: "This employee already has a deployment during those dates." }, 409);
     if (detail.includes("Inactive employees cannot be booked") || detail.includes("Inactive partners cannot be booked")) return c.json({ error: "Choose an active employee and partner." }, 409);
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
-      if (err.code === "P2002") return c.json({ error: "This employee identifier is already in use." }, 409);
+      const resource = c.req.path.split("/")[2];
+      if (err.code === "P2002") {
+        const field = resource === "roles" ? "role name" : resource === "users" ? "username" : "employee identifier";
+        return c.json({ error: `This ${field} is already in use.` }, 409);
+      }
+      if (err.code === "P2003" && resource === "users") return c.json({ error: "Role not found." }, 404);
       if (err.code === "P2025") {
-        const resource = c.req.path.startsWith("/api/deployments") ? "Deployment" : c.req.path.startsWith("/api/partners") ? "Partner" : "Employee";
-        return c.json({ error: `${resource} not found.` }, 404);
+        const label = { deployments: "Deployment", partners: "Partner", roles: "Role", users: "Account" }[resource] ?? "Employee";
+        return c.json({ error: `${label} not found.` }, 404);
       }
     }
     console.error(err);

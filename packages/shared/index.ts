@@ -1,11 +1,45 @@
 export const statuses = ["Active", "Inactive"] as const;
 export type EmployeeStatus = typeof statuses[number];
 
-export const employeeGrants = ["employee.view", "employee.create", "employee.edit", "employee.manage", "deployment.view"] as const;
-export const partnerGrants = ["partner.view", "partner.create", "partner.edit", "partner.manage"] as const;
-export const allGrants = [...employeeGrants, ...partnerGrants, "deployment.create", "deployment.edit", "deployment.manage", "monitoring.view", "monitoring.manage"] as const;
+export const grantCatalogue = {
+  Employees: ["employee.view", "employee.create", "employee.edit", "employee.manage"],
+  "Business partners": ["partner.view", "partner.create", "partner.edit", "partner.manage"],
+  Deployments: ["deployment.view", "deployment.create", "deployment.edit", "deployment.manage"],
+  "Contract expiration": ["monitoring.view", "monitoring.manage"],
+  Dashboard: ["dashboard.view"],
+  Administration: ["administration.manage"],
+} as const;
+export const employeeGrants = [...grantCatalogue.Employees, "deployment.view"] as const;
+export const partnerGrants = grantCatalogue["Business partners"];
+export const allGrants = Object.values(grantCatalogue).flat();
 export type Grant = typeof allGrants[number];
+export function isGrant(value: string): value is Grant {
+  return allGrants.some(grant => grant === value);
+}
+export function resolveGrants(values: readonly string[]): Grant[] {
+  return allGrants.filter(grant => values.includes(grant));
+}
 export interface SessionUser { accountId: string; username: string; grants: Grant[] }
+
+export const roleTemplateLabels = {
+  administrator: "Administrator",
+  hr: "Operations / HR",
+  viewer: "Viewer",
+  ceo: "CEO",
+} as const;
+export interface RoleGroup { name: string; grants: Grant[] }
+export interface StaffAccount { id: string; username: string; roleName: string; active: boolean }
+
+export interface DashboardSummary {
+  asOf: string;
+  checkedAt: string | null;
+  activeEmployees: number;
+  activePartners: number;
+  activeDeployments: number;
+  unassignedEmployees: number;
+  expiring: number | null;
+  expired: number | null;
+}
 
 export const reminderKinds = ["expiring", "expired"] as const;
 export type ReminderKind = typeof reminderKinds[number];
@@ -69,6 +103,7 @@ export interface PartnerPlacement {
 }
 
 export const deploymentStatuses = ["Upcoming", "Active", "Completed", "Expired"] as const;
+export const deploymentLinkGrants = ["employee.view", "partner.view"] as const;
 export interface Deployment {
   id: string;
   employeeId: string;

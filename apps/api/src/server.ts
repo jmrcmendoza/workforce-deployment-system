@@ -2,8 +2,10 @@ import { serve } from "@hono/node-server";
 import { connect } from "./db.ts";
 import { createApp } from "./app.ts";
 import { startReminderScheduler } from "./expiration.ts";
+import { initializeRoleTemplates } from "./roles.ts";
 
 const db = connect();
+await initializeRoleTemplates(db);
 const reminders = startReminderScheduler(db);
 const server = serve({ fetch: createApp(db).fetch, hostname: process.env.API_HOST ?? "127.0.0.1", port: Number(process.env.PORT ?? 3001) });
 for (const signal of ["SIGINT", "SIGTERM"]) {
