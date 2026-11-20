@@ -6,6 +6,7 @@ import { Prisma } from "../generated/prisma/client.ts";
 import type { Grant, SessionUser } from "@wdms/shared";
 import type { Database } from "./db.ts";
 import { assignmentHistory, changes, fields, filters, listEmployees, statusChange, updateEmployee } from "./employees.ts";
+import { partnerFields, partnerChanges, updatePartner, partnerRoster } from "./partners.ts";
 import { currentUser, signIn, signOut } from "./session.ts";
 
 async function jsonBody(c: Context) {
@@ -62,6 +63,45 @@ export function createApp(db: Database) {
     requireGrant(c.get("user"), "employee.manage");
     return c.json(await updateEmployee(db, uuid.parse(c.req.param("id")), statusChange.parse(await jsonBody(c))));
   });
+  app.get("/partners", async c => {
+    requireGrant(c.get("user"), "partner.view");
+    const { q, status } = filters.parse(c.req.query());
+    const term = q.replace(/[\\%_]/g, "\\$&");
+    return c.json(await db.partner.findMany({
+      where: { status, ...(q && { name: { contains: term, mode: "insensitive" } }) },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    }));
+  });
+  app.post("/partners", async c => {
+    const user = c.get("user");
+    requireGrant(user, "partner.create");
+    const data = partnerFields.parse(await jsonBody(c));
+    if (data.status === "Inactive") requireGrant(user, "partner.manage");
+    return c.json(await db.partner.create({ data }), 201);
+  });
+  app.get("/partners/:id", async c => {
+    requireGrant(c.get("user"), "partner.view");
+    return c.json(await db.partner.findUniqueOrThrow({ where: { id: uuid.parse(c.req.param("id")) } }));
+  });
+  app.patch("/partners/:id", async c => {
+    const user = c.get("user");
+    requireGrant(user, "partner.edit");
+    const data = partnerChanges.parse(await jsonBody(c));
+    if (data.status) requireGrant(user, "partner.manage");
+    return c.json(await updatePartner(db, uuid.parse(c.req.param("id")), data));
+  });
+  app.patch("/partners/:id/status", async c => {
+    requireGrant(c.get("user"), "partner.manage");
+    return c.json(await updatePartner(db, uuid.parse(c.req.param("id")), statusChange.parse(await jsonBody(c))));
+  });
+  app.get("/partners/:id/deployments", async c => {
+    const user = c.get("user");
+    for (const grant of ["partner.view", "employee.view", "deployment.view"] as const) {
+      requireGrant(user, grant);
+    }
+    z.object({ status: z.literal("Active").optional() }).strict().parse(c.req.query());
+    return c.json(await partnerRoster(db, uuid.parse(c.req.param("id"))));
+  });
   app.onError((err, c) => {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
     if (err instanceof z.ZodError) {
@@ -70,7 +110,10 @@ export function createApp(db: Database) {
     }
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
       if (err.code === "P2002") return c.json({ error: "This employee identifier is already in use." }, 409);
-      if (err.code === "P2025") return c.json({ error: "Employee not found." }, 404);
+      if (err.code === "P2025") {
+        const resource = c.req.path.startsWith("/api/partners") ? "Partner" : "Employee";
+        return c.json({ error: `${resource} not found.` }, 404);
+      }
     }
     console.error(err);
     return c.json({ error: "The request could not be completed." }, 500);

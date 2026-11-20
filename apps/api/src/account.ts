@@ -1,5 +1,5 @@
 import { text } from "node:stream/consumers";
-import { employeeGrants } from "@wdms/shared";
+import { allGrants } from "@wdms/shared";
 import { connect } from "./db.ts";
 import { hashPassword } from "./session.ts";
 
@@ -15,7 +15,7 @@ try {
   const passwordHash = await hashPassword(password);
   await db.$transaction(async tx => {
     await tx.role.upsert({ where: { name: role }, update: {}, create: {
-      name: role, grants: role === "hr" ? [...employeeGrants] : ["employee.view"],
+      name: role, grants: role === "hr" ? [...allGrants] : ["employee.view", "partner.view"],
     } });
     await tx.account.create({ data: { username: username.trim(), roleName: role, passwordHash } });
   });

@@ -2,7 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
-import { employeeGrants, type SessionUser } from "@wdms/shared";
+import { allGrants, type SessionUser } from "@wdms/shared";
 import type { Database } from "./db.ts";
 
 const cookie = "wdms_session";
@@ -29,7 +29,7 @@ export async function signIn(c: Context, db: Database, username: string, passwor
   } });
   setCookie(c, cookie, token, { httpOnly: true, sameSite: "Strict", path: "/", maxAge: seconds,
     secure: process.env.COOKIE_SECURE === "true" });
-  return { accountId: account.id, username: account.username, grants: employeeGrants.filter(g => account.role.grants.includes(g)) };
+  return { accountId: account.id, username: account.username, grants: allGrants.filter(g => account.role.grants.includes(g)) };
 }
 
 export async function currentUser(c: Context, db: Database): Promise<SessionUser> {
@@ -40,7 +40,7 @@ export async function currentUser(c: Context, db: Database): Promise<SessionUser
   if (!session || session.expiresAt <= new Date() || !session.account.active) {
     throw new HTTPException(401, { message: "Sign in to continue." });
   }
-  return { accountId: session.account.id, username: session.account.username, grants: employeeGrants.filter(g => session.account.role.grants.includes(g)) };
+  return { accountId: session.account.id, username: session.account.username, grants: allGrants.filter(g => session.account.role.grants.includes(g)) };
 }
 
 export async function signOut(c: Context, db: Database) {

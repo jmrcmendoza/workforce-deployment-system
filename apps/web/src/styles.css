@@ -411,3 +411,26 @@ dd {
     padding: 0 16px;
   }
 }
+.module-nav {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 26px;
+  border-bottom: 1px solid #d7e0d9;
+}
+.module-nav a {
+  padding: 0 0 10px;
+  border-bottom: 2px solid transparent;
+  color: #496c5e;
+  font-size: 14px;
+  font-weight: 600;
+}
+.module-nav a[aria-current="page"] {
+  border-color: #285d49;
+  color: #203530;
+}
+.partner-roster {
+  margin-top: 20px;
+}
+.partner-roster h2 {
+  padding: 20px 20px 14px;
+}

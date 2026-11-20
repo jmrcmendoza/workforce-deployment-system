@@ -3,8 +3,13 @@ import { Layers3, LogOut } from "lucide-react";
 import type { SessionUser } from "@wdms/shared";
 import { api, ApiError, message } from "./api";
 import { Button } from "./components/ui/Button";
+import { Partners } from "./Partners";
 import { Employees } from "./Employees";
-import { authorizedDraft, EmployeeDraftContext, type EmployeeDraft } from "./employeeDraft";
+import {
+  authorizedDraft,
+  EmployeeDraftContext,
+  type EmployeeDraft,
+} from "./employeeDraft";
 
 export function App() {
   const [user, setUser] = useState<SessionUser | null>();
@@ -31,8 +36,12 @@ export function App() {
     setBusy(true);
     setError("");
     try {
-      const signedIn = await api<SessionUser>("/session", "POST", Object.fromEntries(data));
-      remember(previous => authorizedDraft(previous, signedIn));
+      const signedIn = await api<SessionUser>(
+        "/session",
+        "POST",
+        Object.fromEntries(data),
+      );
+      remember((previous) => authorizedDraft(previous, signedIn));
       setUser(signedIn);
     } catch (e) {
       setError(message(e));
@@ -53,11 +62,22 @@ export function App() {
       setBusy(false);
     }
   }
+  const canViewEmployees = user?.grants.includes("employee.view");
+  const canViewPartners = user?.grants.includes("partner.view");
+  const canCreatePartners = user?.grants.includes("partner.create");
+  const partnerHome = canViewPartners ? "/partners" : "/partners/new";
+  const home =
+    canViewEmployees || (!canViewPartners && !canCreatePartners)
+      ? "/employees"
+      : partnerHome;
+  const path = location.pathname === "/" ? home : location.pathname;
+  const partners = /^\/partners(?:\/|$)/.test(path);
+
   return (
     <>
       <header className="masthead">
         <div className="bar">
-          <a className="brand" href="/employees">
+          <a className="brand" href={home}>
             <span className="logo">
               <Layers3 size={23} />
             </span>
@@ -76,6 +96,26 @@ export function App() {
         </div>
       </header>
       <main>
+        {user && (canViewEmployees || canViewPartners || canCreatePartners) && (
+          <nav className="module-nav" aria-label="Staff modules">
+            {canViewEmployees && (
+              <a
+                href="/employees"
+                aria-current={!partners ? "page" : undefined}
+              >
+                Employees
+              </a>
+            )}
+            {(canViewPartners || canCreatePartners) && (
+              <a
+                href={partnerHome}
+                aria-current={partners ? "page" : undefined}
+              >
+                {canViewPartners ? "Business partners" : "Add partner"}
+              </a>
+            )}
+          </nav>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -117,6 +157,8 @@ export function App() {
               </Button>
             </form>
           </section>
+        ) : partners ? (
+          <Partners user={user} path={path} />
         ) : (
           <EmployeeDraftContext.Provider value={{ draft, remember }}>
             <Employees user={user} />

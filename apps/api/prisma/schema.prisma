@@ -21,9 +21,17 @@ model Employee {
   status      EmployeeStatus @default(Active)
   deployments Deployment[]
 }
+enum PartnerStatus {
+  Active
+  Inactive
+}
 model Partner {
-  id          String       @id @default(uuid()) @db.Uuid
-  name        String       @db.VarChar(200)
+  id          String        @id @default(uuid()) @db.Uuid
+  name        String        @db.VarChar(200)
+  status      PartnerStatus @default(Active)
+  contactName String?       @db.VarChar(200)
+  phone       String?       @db.VarChar(40)
+  email       String?       @db.VarChar(254)
   deployments Deployment[]
 }
 model Deployment {
@@ -36,6 +44,7 @@ model Deployment {
   employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   partner     Partner   @relation(fields: [partnerId], references: [id], onDelete: Restrict)
   @@index([employeeId, end])
+  @@index([partnerId, end])
 }
 model Role {
   name     String    @id

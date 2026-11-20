@@ -13,7 +13,7 @@ Designs and execution plans live under `documents/superpowers/`. Each pair share
 | Authentication and role management | [Plan](documents/superpowers/plans/2026-11-21-05-authentication-and-role-management.md) | [Spec](documents/superpowers/specs/2026-11-21-05-authentication-and-role-management-design.md) |
 | Dashboard | [Plan](documents/superpowers/plans/2026-11-21-06-dashboard.md) | [Spec](documents/superpowers/specs/2026-11-21-06-dashboard-design.md) |
 
-## Run employee management locally
+## Run the staff registers locally
 
 Use Node 24.15 or newer, pnpm 10.33.2 and PostgreSQL. From the repository root, set `DATABASE_URL` to a development database that the application can migrate.
 
@@ -32,7 +32,9 @@ unset staff_password
 pnpm dev
 ```
 
-Open the Vite address printed in the terminal and sign in. The web app proxies `/api` to the local API on port 3001. Employee profile and edit URLs support direct navigation and refresh.
+Open the Vite address printed in the terminal and sign in. The web app proxies `/api` to the local API on port 3001. Employee and partner profile and edit URLs support direct navigation and refresh.
+
+Open **Business partners** to search the directory by name, filter by status, and view a partner profile. The stock HR role can maintain partners and view their current deployment rosters. The stock Viewer role can read partner profiles. Named rosters require partner, employee, and deployment read grants.
 
 For regression checks, export `DATABASE_URL` pointing to a separate, disposable PostgreSQL database. The suite uses employee identifier `0017` and cleans up its own fixtures.
 
