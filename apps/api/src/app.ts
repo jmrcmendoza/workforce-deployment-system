@@ -1,0 +1,79 @@
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { HTTPException } from "hono/http-exception";
+import { z } from "zod";
+import { Prisma } from "../generated/prisma/client.ts";
+import type { Grant, SessionUser } from "@wdms/shared";
+import type { Database } from "./db.ts";
+import { assignmentHistory, changes, fields, filters, listEmployees, statusChange, updateEmployee } from "./employees.ts";
+import { currentUser, signIn, signOut } from "./session.ts";
+
+async function jsonBody(c: Context) {
+  if (c.req.header("content-type")?.split(";")[0].trim() !== "application/json") {
+    throw new HTTPException(415, { message: "Send a JSON request." });
+  }
+  try { return await c.req.json(); }
+  catch { throw new HTTPException(400, { message: "Invalid JSON." }); }
+}
+function requireGrant(user: SessionUser, grant: Grant) {
+  if (!user.grants.includes(grant)) throw new HTTPException(403, { message: "Your account does not have permission for this action." });
+}
+const uuid = z.string().uuid();
+
+export function createApp(db: Database) {
+  const app = new Hono<{ Variables: { user: SessionUser } }>().basePath("/api");
+  app.use("*", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
+  app.use("*", bodyLimit({ maxSize: 16_384, onError: c => c.json({ error: "Request is too large." }, 413) }));
+  app.post("/session", async c => {
+    const input = z.object({ username: z.string().trim().min(1).max(128), password: z.string().min(1).max(1024) }).parse(await jsonBody(c));
+    return c.json(await signIn(c, db, input.username, input.password));
+  });
+  app.use("*", async (c, next) => { c.set("user", await currentUser(c, db)); await next(); });
+  app.get("/session", c => c.json(c.get("user")));
+  app.delete("/session", async c => { await signOut(c, db); return c.body(null, 204); });
+  app.get("/employees", async c => {
+    requireGrant(c.get("user"), "employee.view");
+    return c.json(await listEmployees(db, filters.parse(c.req.query())));
+  });
+  app.get("/employees/:id", async c => {
+    requireGrant(c.get("user"), "employee.view");
+    return c.json(await db.employee.findUniqueOrThrow({ where: { id: uuid.parse(c.req.param("id")) } }));
+  });
+  app.get("/employees/:id/deployments", async c => {
+    requireGrant(c.get("user"), "employee.view");
+    requireGrant(c.get("user"), "deployment.view");
+    return c.json(await assignmentHistory(db, uuid.parse(c.req.param("id"))));
+  });
+  app.post("/employees", async c => {
+    const user = c.get("user");
+    requireGrant(user, "employee.create");
+    const data = fields.parse(await jsonBody(c));
+    if (data.status === "Inactive") requireGrant(user, "employee.manage");
+    return c.json(await db.employee.create({ data }), 201);
+  });
+  app.patch("/employees/:id", async c => {
+    const user = c.get("user");
+    requireGrant(user, "employee.edit");
+    const data = changes.parse(await jsonBody(c));
+    if (data.status) requireGrant(user, "employee.manage");
+    return c.json(await updateEmployee(db, uuid.parse(c.req.param("id")), data));
+  });
+  app.patch("/employees/:id/status", async c => {
+    requireGrant(c.get("user"), "employee.manage");
+    return c.json(await updateEmployee(db, uuid.parse(c.req.param("id")), statusChange.parse(await jsonBody(c))));
+  });
+  app.onError((err, c) => {
+    if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+    if (err instanceof z.ZodError) {
+      const issue = err.issues[0];
+      return c.json({ error: [issue.path.join("."), issue.message].filter(Boolean).join(" — ") }, 400);
+    }
+    if (err instanceof Prisma.PrismaClientKnownRequestError) {
+      if (err.code === "P2002") return c.json({ error: "This employee identifier is already in use." }, 409);
+      if (err.code === "P2025") return c.json({ error: "Employee not found." }, 404);
+    }
+    console.error(err);
+    return c.json({ error: "The request could not be completed." }, 500);
+  });
+  return app;
+}

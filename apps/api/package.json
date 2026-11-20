@@ -1,0 +1,28 @@
+{
+  "name": "@wdms/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "prisma generate",
+    "migrate": "prisma migrate deploy",
+    "account": "node --env-file-if-exists=../../.env src/account.ts",
+    "dev": "node --watch --env-file-if-exists=../../.env src/server.ts",
+    "start": "node src/server.ts",
+    "build": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.7.0",
+    "@prisma/client": "7.7.0",
+    "@wdms/shared": "workspace:*",
+    "dotenv": "16.6.1",
+    "prisma": "7.7.0",
+    "zod": "3.25.76",
+    "hono": "4.12.7",
+    "@hono/node-server": "1.19.11"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.2",
+    "typescript": "5.9.3"
+  }
+}

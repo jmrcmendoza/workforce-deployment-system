@@ -1,0 +1,59 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../generated/prisma"
+  moduleFormat           = "esm"
+  importFileExtension    = "ts"
+}
+datasource db {
+  provider = "postgresql"
+}
+
+enum EmployeeStatus {
+  Active
+  Inactive
+}
+model Employee {
+  id          String         @id @default(uuid()) @db.Uuid
+  identifier  String         @unique @db.VarChar(64)
+  name        String         @db.VarChar(200)
+  email       String?        @db.VarChar(254)
+  phone       String?        @db.VarChar(40)
+  status      EmployeeStatus @default(Active)
+  deployments Deployment[]
+}
+model Partner {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String       @db.VarChar(200)
+  deployments Deployment[]
+}
+model Deployment {
+  id          String    @id @default(uuid()) @db.Uuid
+  employeeId  String    @db.Uuid
+  partnerId   String    @db.Uuid
+  start       DateTime  @db.Date
+  end         DateTime  @db.Date
+  completedOn DateTime? @db.Date
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  partner     Partner   @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  @@index([employeeId, end])
+}
+model Role {
+  name     String    @id
+  grants   String[]
+  accounts Account[]
+}
+model Account {
+  id           String    @id @default(uuid()) @db.Uuid
+  username     String    @unique
+  passwordHash String
+  active       Boolean   @default(true)
+  roleName     String
+  role         Role      @relation(fields: [roleName], references: [name])
+  sessions     Session[]
+}
+model Session {
+  digest    String   @id
+  accountId String   @db.Uuid
+  expiresAt DateTime @db.Timestamptz
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}

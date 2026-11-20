@@ -1,0 +1,413 @@
+@import "tailwindcss";
+:root {
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  color: #203530;
+  background: #f4f6f3;
+  font-synthesis: none;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+a,
+input,
+select {
+  font: inherit;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button,
+select {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #599d87;
+  outline-offset: 3px;
+}
+.masthead {
+  background: #173d36;
+  color: #fff;
+  border-bottom: 3px solid #a9d3ae;
+}
+.bar,
+main {
+  max-width: 1140px;
+  margin: auto;
+  padding: 0 36px;
+}
+.bar {
+  min-height: 74px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.brand,
+.account,
+.btn,
+.back,
+.subtitle,
+.eyebrow,
+.person,
+.open {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.brand {
+  line-height: 1.15;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+.brand small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: #c3d8d1;
+  font-weight: 500;
+  margin-top: 3px;
+}
+.logo {
+  background: #d0e7bb;
+  color: #254b3d;
+  padding: 9px;
+  border-radius: 9px;
+}
+.account {
+  font-size: 14px;
+  gap: 14px;
+}
+.account button {
+  padding: 8px;
+  border: 1px solid #6b8881;
+  border-radius: 6px;
+}
+main {
+  padding-top: 46px;
+  padding-bottom: 80px;
+}
+h1 {
+  font-size: clamp(32px, 4.3vw, 48px);
+  font-weight: 650;
+  letter-spacing: -0.055em;
+  line-height: 1.15;
+  margin: 0 0 26px;
+}
+h2 {
+  font-weight: 650;
+  font-size: 18px;
+  letter-spacing: -0.025em;
+}
+.eyebrow,
+.back {
+  color: #496c5e;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+.title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 26px;
+}
+.title-row h1 {
+  margin: 0;
+}
+.card {
+  background: #fff;
+  border: 1px solid #d7e0d9;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 4px #203b2c08;
+}
+.btn {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  justify-content: center;
+  min-height: 40px;
+  padding: 9px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.btn-primary {
+  background: #285d49;
+  color: white;
+}
+.btn-primary:hover:enabled,
+a.btn-primary:hover {
+  background: #1b4938;
+}
+.btn-secondary {
+  border-color: #c8d5ca;
+  background: white;
+  color: #364e40;
+}
+.toolbar,
+.actions,
+.tabs,
+.status-form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.toolbar {
+  padding: 20px;
+}
+.search {
+  position: relative;
+  flex: 1;
+  max-width: 390px;
+}
+.search svg {
+  position: absolute;
+  left: 12px;
+  top: 13px;
+  color: #65796b;
+}
+.search input {
+  padding-left: 38px;
+}
+input,
+select {
+  display: block;
+  border: 1px solid #c5d2c8;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 14px;
+  background: white;
+  color: #233b30;
+  min-height: 41px;
+}
+input {
+  width: 100%;
+}
+.scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+}
+th,
+td {
+  padding: 15px 20px;
+  vertical-align: middle;
+  border-top: 1px solid #e1e7e0;
+}
+th {
+  font-size: 12px;
+  font-weight: 650;
+  color: #51695b;
+  background: #f4f7f3;
+}
+td {
+  overflow-wrap: anywhere;
+}
+.code {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.02em;
+  font-size: 14px;
+}
+.person {
+  font-weight: 650;
+  color: #24563f;
+}
+.person:hover,
+.back:hover {
+  text-decoration: underline;
+}
+.open {
+  color: #647c6e;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+  border-radius: 20px;
+  background: #edf0ee;
+  color: #58625a;
+  padding: 7px 9px;
+}
+.badge:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.badge.active {
+  background: #e0f1e3;
+  color: #277043;
+}
+.badge.upcoming {
+  color: #396792;
+  background: #e8eff9;
+}
+footer {
+  border-top: 1px solid #e1e7e0;
+  padding: 12px 20px;
+  font-size: 13px;
+  color: #647869;
+}
+.state {
+  text-align: center;
+  padding: 46px 20px;
+  color: #526758;
+}
+.state svg {
+  margin: 0 auto 12px;
+}
+.state .btn {
+  margin-top: 12px;
+}
+.error {
+  color: #87362d;
+  background: #fff1ec;
+  border: 1px solid #eec8bf;
+  border-radius: 6px;
+  padding: 12px 15px;
+  margin: 15px 0;
+}
+.card > .error {
+  margin: 16px;
+}
+.back {
+  margin-bottom: 24px;
+}
+.subtitle {
+  margin-top: 10px;
+}
+.form,
+.login {
+  padding: 28px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px 26px;
+}
+.form h2 {
+  margin-bottom: 22px;
+}
+label,
+dt {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #536759;
+}
+label input,
+label select {
+  margin-top: 6px;
+}
+label small {
+  font-weight: 400;
+}
+dd {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+.actions,
+.status-form {
+  margin-top: 28px;
+  border-top: 1px solid #e0e6df;
+  padding-top: 22px;
+}
+.status-form {
+  align-items: end;
+}
+.tabs {
+  padding: 0 26px;
+  border-bottom: 1px solid #dee7dd;
+  gap: 24px;
+}
+.tabs button {
+  border-bottom: 2px solid transparent;
+  padding: 16px 0;
+  color: #59705f;
+  font-size: 14px;
+}
+.tabs button[aria-pressed="true"] {
+  border-color: #285d49;
+  color: #254b35;
+  font-weight: 600;
+}
+.login {
+  max-width: 420px;
+  margin: 5vh auto;
+}
+.login h1 {
+  font-size: 32px;
+}
+.login form {
+  display: grid;
+  gap: 16px;
+}
+@media (max-width: 640px) {
+  .bar,
+  main {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  main {
+    padding-top: 26px;
+  }
+  .title-row,
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  .toolbar {
+    padding: 14px;
+  }
+  .search {
+    min-width: 100%;
+  }
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .form,
+  .login {
+    padding: 18px;
+  }
+  th,
+  td {
+    padding: 12px;
+  }
+  .account span {
+    max-width: 108px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .scroll table {
+    min-width: 540px;
+  }
+  .tabs {
+    padding: 0 16px;
+  }
+}
