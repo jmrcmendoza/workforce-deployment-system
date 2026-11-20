@@ -43,3 +43,20 @@ pnpm migrate
 pnpm test
 pnpm build
 ```
+
+Open **Deployments** with deployment, employee and partner read grants to inspect placements. HR can book active employees at active partners, extend planned dates, and record a final occupied day before today. Dates are inclusive; a completed placement retains its planned end. Overlapping employee periods return a conflict. The deployment migration reports existing conflicting IDs for review before adding its exclusion constraint.
+
+### Project local database
+
+The project container is `wdms-postgres-local` (PostgreSQL 17), bound to `127.0.0.1:55432` with persistent volume `wdms-postgres-local`. Start it after restarting Docker Desktop:
+
+```sh
+docker start wdms-postgres-local
+```
+
+The ignored `.env` uses `wdms_dev`; `.env.example` documents the local connection. Tests use the separate `wdms_test` database:
+
+```sh
+DATABASE_URL=postgresql://wdms:wdms_local_only@127.0.0.1:55432/wdms_test pnpm migrate
+DATABASE_URL=postgresql://wdms:wdms_local_only@127.0.0.1:55432/wdms_test pnpm test
+```

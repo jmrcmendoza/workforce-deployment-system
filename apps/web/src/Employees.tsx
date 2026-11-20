@@ -387,7 +387,7 @@ function Details({ row, user }: { row: Employee; user: SessionUser }) {
           >
             Employee details
           </button>
-          {user.grants.includes("deployment.view") && (
+          {user.grants.includes("deployment.view") && user.grants.includes("partner.view") && (
             <button
               aria-pressed={tab === "history"}
               onClick={() => setTab("history")}

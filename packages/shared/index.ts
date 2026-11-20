@@ -3,7 +3,7 @@ export type EmployeeStatus = typeof statuses[number];
 
 export const employeeGrants = ["employee.view", "employee.create", "employee.edit", "employee.manage", "deployment.view"] as const;
 export const partnerGrants = ["partner.view", "partner.create", "partner.edit", "partner.manage"] as const;
-export const allGrants = [...employeeGrants, ...partnerGrants] as const;
+export const allGrants = [...employeeGrants, ...partnerGrants, "deployment.create", "deployment.edit", "deployment.manage"] as const;
 export type Grant = typeof allGrants[number];
 export interface SessionUser { accountId: string; username: string; grants: Grant[] }
 export interface Employee {
@@ -40,5 +40,19 @@ export interface PartnerPlacement {
   start: string;
   end: string;
   completedOn: string | null;
+  status: Assignment["status"];
+}
+
+export const deploymentStatuses = ["Upcoming", "Active", "Completed", "Expired"] as const;
+export interface Deployment {
+  id: string;
+  employeeId: string;
+  partnerId: string;
+  employee: string;
+  partner: string;
+  start: string;
+  end: string;
+  completedOn: string | null;
+  notes: string | null;
   status: Assignment["status"];
 }

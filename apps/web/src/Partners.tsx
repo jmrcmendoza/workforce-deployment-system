@@ -1,3 +1,4 @@
+import type { Deployment } from "@wdms/shared";
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Pencil, Plus, Search } from "lucide-react";
 import {
@@ -283,6 +284,14 @@ function Roster({ id }: { id: string }) {
   );
 }
 
+function DeploymentHistory({ id }: { id: string }) {
+  const { value, error } = useResource<Deployment[]>(profile(id) + "/deployments");
+  if (error) return <Notice text={error} />;
+  if (!value) return <p role="status">Loading history…</p>;
+  if (!value.length) return <p>No deployment history yet.</p>;
+  return <div className="scroll"><table><thead><tr><th>Employee</th><th>Start</th><th>Planned end</th><th>Final day</th><th>Status</th></tr></thead><tbody>{value.map(row => <tr key={row.id}><td><a href={"/employees/" + row.employeeId}>{row.employee}</a></td><td>{row.start}</td><td>{row.end}</td><td>{row.completedOn ?? "—"}</td><td>{row.status}</td></tr>)}</tbody></table></div>;
+}
+
 function Details({ row, user }: { row: Partner; user: SessionUser }) {
   const [partner, setPartner] = useState(row);
   const [status, setStatus] = useState(row.status);
@@ -375,6 +384,7 @@ function Details({ row, user }: { row: Partner; user: SessionUser }) {
           </p>
         )}
       </section>
+      {canReadRoster && <section className="card"><h2>Deployment history</h2><DeploymentHistory id={row.id} /></section>}
       <section className="card partner-roster">
         <h2>Current deployments</h2>
         {canReadRoster ? (

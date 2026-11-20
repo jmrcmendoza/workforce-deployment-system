@@ -3,6 +3,7 @@ import { Layers3, LogOut } from "lucide-react";
 import type { SessionUser } from "@wdms/shared";
 import { api, ApiError, message } from "./api";
 import { Button } from "./components/ui/Button";
+import { Deployments } from "./Deployments";
 import { Partners } from "./Partners";
 import { Employees } from "./Employees";
 import {
@@ -71,6 +72,7 @@ export function App() {
       ? "/employees"
       : partnerHome;
   const path = location.pathname === "/" ? home : location.pathname;
+  const deployments = /^\/deployments(?:\/|$)/.test(path);
   const partners = /^\/partners(?:\/|$)/.test(path);
 
   return (
@@ -101,7 +103,7 @@ export function App() {
             {canViewEmployees && (
               <a
                 href="/employees"
-                aria-current={!partners ? "page" : undefined}
+                aria-current={!partners && !deployments ? "page" : undefined}
               >
                 Employees
               </a>
@@ -114,6 +116,7 @@ export function App() {
                 {canViewPartners ? "Business partners" : "Add partner"}
               </a>
             )}
+            {user.grants.includes("deployment.view") && <a href="/deployments" aria-current={deployments ? "page" : undefined}>Deployments</a>}
           </nav>
         )}
         {error && (
@@ -157,6 +160,8 @@ export function App() {
               </Button>
             </form>
           </section>
+        ) : deployments ? (
+          <Deployments user={user} />
         ) : partners ? (
           <Partners user={user} path={path} />
         ) : (

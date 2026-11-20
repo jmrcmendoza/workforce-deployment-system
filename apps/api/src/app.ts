@@ -7,6 +7,7 @@ import type { Grant, SessionUser } from "@wdms/shared";
 import type { Database } from "./db.ts";
 import { assignmentHistory, changes, fields, filters, listEmployees, statusChange, updateEmployee } from "./employees.ts";
 import { partnerFields, partnerChanges, updatePartner, partnerRoster } from "./partners.ts";
+import { booking, editBooking, completion, deploymentFilters, listDeployments, createDeployment, changeDeployment, serializeDeployment } from "./deployments.ts";
 import { currentUser, signIn, signOut } from "./session.ts";
 
 async function jsonBody(c: Context) {
@@ -43,6 +44,7 @@ export function createApp(db: Database) {
   app.get("/employees/:id/deployments", async c => {
     requireGrant(c.get("user"), "employee.view");
     requireGrant(c.get("user"), "deployment.view");
+    requireGrant(c.get("user"), "partner.view");
     return c.json(await assignmentHistory(db, uuid.parse(c.req.param("id"))));
   });
   app.post("/employees", async c => {
@@ -99,8 +101,34 @@ export function createApp(db: Database) {
     for (const grant of ["partner.view", "employee.view", "deployment.view"] as const) {
       requireGrant(user, grant);
     }
-    z.object({ status: z.literal("Active").optional() }).strict().parse(c.req.query());
-    return c.json(await partnerRoster(db, uuid.parse(c.req.param("id"))));
+    const query = z.object({ status: z.enum(["Upcoming", "Active", "Completed", "Expired"]).optional() }).strict().parse(c.req.query());
+    const id = uuid.parse(c.req.param("id"));
+    if (query.status === "Active") return c.json(await partnerRoster(db, id));
+    await db.partner.findUniqueOrThrow({ where: { id } });
+    return c.json(await listDeployments(db, { partnerId: id, status: query.status }));
+  });
+  function deploymentAccess(user: SessionUser, action: Grant) {
+    for (const grant of [action, "employee.view", "partner.view"] as const) requireGrant(user, grant);
+  }
+  app.get("/deployments", async c => {
+    deploymentAccess(c.get("user"), "deployment.view");
+    return c.json(await listDeployments(db, deploymentFilters.parse(c.req.query())));
+  });
+  app.get("/deployments/:id", async c => {
+    deploymentAccess(c.get("user"), "deployment.view");
+    return c.json(serializeDeployment(await db.deployment.findUniqueOrThrow({ where: { id: uuid.parse(c.req.param("id")) }, include: { employee: true, partner: true } })));
+  });
+  app.post("/deployments", async c => {
+    deploymentAccess(c.get("user"), "deployment.create");
+    return c.json(await createDeployment(db, booking.parse(await jsonBody(c))), 201);
+  });
+  app.patch("/deployments/:id", async c => {
+    deploymentAccess(c.get("user"), "deployment.edit");
+    return c.json(await changeDeployment(db, uuid.parse(c.req.param("id")), editBooking.parse(await jsonBody(c))));
+  });
+  app.post("/deployments/:id/complete", async c => {
+    deploymentAccess(c.get("user"), "deployment.manage");
+    return c.json(await changeDeployment(db, uuid.parse(c.req.param("id")), completion.parse(await jsonBody(c))));
   });
   app.onError((err, c) => {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
@@ -108,10 +136,14 @@ export function createApp(db: Database) {
       const issue = err.issues[0];
       return c.json({ error: [issue.path.join("."), issue.message].filter(Boolean).join(" — ") }, 400);
     }
+    // PostgreSQL exclusion violations can be wrapped by Prisma's driver adapter.
+    const detail = String(err) + JSON.stringify((err as { meta?: unknown }).meta ?? {});
+    if (detail.includes("23P01") || detail.includes("deployment_employee_period_exclusion")) return c.json({ error: "This employee already has a deployment during those dates." }, 409);
+    if (detail.includes("Inactive employees cannot be booked") || detail.includes("Inactive partners cannot be booked")) return c.json({ error: "Choose an active employee and partner." }, 409);
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
       if (err.code === "P2002") return c.json({ error: "This employee identifier is already in use." }, 409);
       if (err.code === "P2025") {
-        const resource = c.req.path.startsWith("/api/partners") ? "Partner" : "Employee";
+        const resource = c.req.path.startsWith("/api/deployments") ? "Deployment" : c.req.path.startsWith("/api/partners") ? "Partner" : "Employee";
         return c.json({ error: `${resource} not found.` }, 404);
       }
     }

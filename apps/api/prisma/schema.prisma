@@ -41,6 +41,7 @@ model Deployment {
   start       DateTime  @db.Date
   end         DateTime  @db.Date
   completedOn DateTime? @db.Date
+  notes       String?   @db.VarChar(4000)
   employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   partner     Partner   @relation(fields: [partnerId], references: [id], onDelete: Restrict)
   @@index([employeeId, end])

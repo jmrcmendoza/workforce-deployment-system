@@ -67,7 +67,7 @@ async function fixture(t: TestContext) {
     return (path: string, method?: string, body?: unknown) =>
       request(cookie, path, method, body);
   }
-  const hr = await login(employeeGrants);
+  const hr = await login([...employeeGrants, "partner.view"]);
   async function create(identifier: string, name: string) {
     const res = await hr("/employees", "POST", {
       identifier,
@@ -203,7 +203,11 @@ test("EMP-2 blocks outstanding placements and preserves completed history across
     200,
   );
   await db.deployment.create({ data: booking });
-  const history: Assignment[] = await (await hr(url + "/deployments")).json();
+  const employeeOnly = await login(employeeGrants);
+  assert.equal((await employeeOnly(url + "/deployments")).status, 403);
+  const historyResponse = await hr(url + "/deployments");
+  assert.equal(historyResponse.status, 200);
+  const history: Assignment[] = await historyResponse.json();
   assert.deepEqual(
     history.map((h) => h.status),
     ["Upcoming", "Completed"],

@@ -33,7 +33,7 @@ Work through the checkboxes in order. All commands start at the repository root.
 
 ## Task 0 · Verify the starting point
 
-- [ ] Inspect the existing implementations and current worktree before choosing which files to create.
+- [x] Inspect the existing implementations and current worktree before choosing which files to create.
 
 ```sh
 git status --short
@@ -111,3 +111,23 @@ pnpm test
 - [ ] Record observed results for DEP-1 through DEP-3, including any decision that differs from the draft. Tests and implementation remain pending until verified on the execution branch.
 
 [Design contract](../specs/2026-11-21-03-employee-deployment-management-design.md) · [MVP delivery plan](../../mvp-plan.md)
+
+## Execution record · 2026-11-21
+
+Initial implementation is present; database and browser acceptance remain pending.
+
+- DEP-1: Reused `deployment-dates.ts` rather than moving the existing shared classifier. The fixed January 16 regression passes. Added a transactional migration with an exclusive table lock, overlap preflight reporting conflicting IDs, inclusive employee exclusion constraint, and optional notes. Migration application and historical-overlap preflight execution have not been verified.
+- DEP-2: Added protected list/detail/create/edit/complete routes, deployment write grants, immutable references, strict date validation, completion retries, transaction locks and conflict responses. Added database regression coverage for concurrent creates, adjacent bookings, failed extensions and early completion. This test is skipped without DATABASE_URL and has not executed against PostgreSQL.
+- DEP-3: Added deployment navigation and booking/edit/completion forms, active master selection, retained form values on errors, and partner history alongside the current roster. Employee history now requires partner.view because it discloses partner names. The generic list uses `from`/`to` as inclusive occupied-period intersection filters. Browser walkthrough remains pending.
+- Validation: `pnpm build` passes for API and web. Focused deployment tests: one passes, one database integration case skips. `pnpm test` passes both web tests but fails eight existing database tests because DATABASE_URL is absent. Docker CLI exists but its daemon is not running. No migration was applied to an unknown database.
+- Draft decisions retained: one employee placement per day; early completion before the office date; next-day transfers; cancellation excluded. Expiring-soon monitoring remains in module 04.
+
+Next verification: configure a disposable PostgreSQL DATABASE_URL, run `pnpm migrate`, focused deployment tests, `pnpm test`, and the authenticated/restricted browser walkthrough. Keep the verification checkboxes pending until those checks execute.
+
+### Local PostgreSQL verification · 2026-11-21
+
+Started an isolated PostgreSQL 17 container on localhost port 55432, with separate `wdms_dev` and `wdms_test` databases. All four migrations applied successfully to both databases. The ignored `.env` targets development; regression commands explicitly target the test database.
+
+`pnpm test` against `wdms_test`: all 10 API tests and both web tests pass, with no skips. The deployment integration case verified concurrent create responses of 201/409, inclusive adjacency, extension rollback, early completion and identical retries, single-day bookings, both histories and Viewer write rejection. Updated the older employee HR fixture to include partner.view and added an explicit denial assertion without that linked-data grant.
+
+Historical-overlap migration preflight with seeded conflicts and the browser walkthrough still remain pending. The missing-database limitation in the initial execution record above is resolved.
