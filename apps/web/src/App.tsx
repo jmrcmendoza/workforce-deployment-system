@@ -170,7 +170,7 @@ export function App() {
           <AccessDenied />
         );
       case "dashboard":
-        return has("dashboard.view") ? <Dashboard /> : <AccessDenied />;
+        return has("dashboard.view") ? <Dashboard user={staff} /> : <AccessDenied />;
       case "reminders":
         return canOpenReminders ? <Reminders user={staff} /> : <AccessDenied />;
       case "deployments":

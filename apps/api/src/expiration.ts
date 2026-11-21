@@ -17,7 +17,11 @@ export const systemClock: Clock = () => new Date();
 const singleton = { id: 1 };
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 
-export const reminderQuery = z.object({ kind: z.enum(reminderKinds) }).strict();
+export const reminderQuery = z.object({
+  kind: z.enum(reminderKinds),
+  q: z.string().trim().max(200).default(""),
+  partnerId: z.string().uuid().optional(),
+}).strict();
 export const reminderSettings = z.object({
   leadDays: z.number().int().min(0).max(maxReminderLeadDays),
 }).strict();
@@ -159,12 +163,26 @@ export async function readReminderSnapshot(tx: Transaction, now: Date): Promise<
   };
 }
 
-export function listReminders(db: Database, kind: ReminderKind, clock: Clock): Promise<ReminderList> {
+export function listReminders(
+  db: Database,
+  { kind, q, partnerId }: z.infer<typeof reminderQuery>,
+  clock: Clock,
+): Promise<ReminderList> {
   return db.$transaction(async tx => {
     const snapshot = await readReminderSnapshot(tx, clock());
     if (snapshot.status === "unavailable") return { kind, ...snapshot, rows: [] };
+    const term = q.replace(/[\\%_]/g, "\\$&");
     const results = await tx.reminderResult.findMany({
-      where: { kind },
+      where: {
+        kind,
+        deployment: {
+          partnerId,
+          ...(term && { employee: { OR: [
+            { name: { contains: term, mode: "insensitive" } },
+            { identifier: { contains: term, mode: "insensitive" } },
+          ] } }),
+        },
+      },
       orderBy: [{ end: "asc" }, { deploymentId: "asc" }],
       include: {
         deployment: {

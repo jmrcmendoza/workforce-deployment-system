@@ -286,6 +286,26 @@ footer {
 .state .btn {
   margin-top: 12px;
 }
+.reminder-lists h2 {
+  padding: 20px 20px 0;
+}
+.reminder-filters {
+  flex-wrap: wrap;
+  align-items: end;
+  border-bottom: 1px solid #dee7dd;
+}
+.reminder-filters label {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.reminder-filters select {
+  width: 100%;
+}
+.reminder-matches {
+  padding: 12px 20px;
+  color: #536759;
+  font-size: 13px;
+}
 .reminder-footer {
   display: flex;
   flex-wrap: wrap;
@@ -506,4 +526,7 @@ dd {
 .dashboard-check {
   font-size: 14px;
   color: #536759;
+}
+.dashboard-summary + .reminder-lists {
+  margin-top: 20px;
 }

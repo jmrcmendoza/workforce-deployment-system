@@ -61,8 +61,8 @@ export function createApp(db: Database, clock: Clock = systemClock) {
   });
   app.get("/reminders", async c => {
     for (const grant of reminderReadGrants) requireGrant(c.get("user"), grant);
-    const { kind } = reminderQuery.parse(c.req.query());
-    return c.json(await listReminders(db, kind, clock));
+    const query = reminderQuery.parse(c.req.query());
+    return c.json(await listReminders(db, query, clock));
   });
   app.get("/settings/reminders", async c => {
     requireGrant(c.get("user"), "monitoring.manage");

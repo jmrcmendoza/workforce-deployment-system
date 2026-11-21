@@ -1,5 +1,6 @@
-import type { DashboardSummary } from "@wdms/shared";
+import type { DashboardSummary, SessionUser } from "@wdms/shared";
 import { useResource } from "./api";
+import { canViewReminders, ReminderLists } from "./Reminders";
 
 const measures = {
   activeEmployees: "Active employees",
@@ -21,7 +22,7 @@ const manilaTime = new Intl.DateTimeFormat("en-PH", {
   timeStyle: "short",
 });
 
-export function Dashboard() {
+export function Dashboard({ user }: { user: SessionUser }) {
   const { value, error } = useResource<DashboardSummary>("/dashboard");
   const checkedAt = value?.checkedAt ? new Date(value.checkedAt) : null;
   return (
@@ -36,7 +37,7 @@ export function Dashboard() {
           Loading dashboard…
         </p>
       ) : (
-        <section className="card form" aria-label="Office totals">
+        <section className="card form dashboard-summary" aria-label="Office totals">
           <p>
             Manila office date <time dateTime={value.asOf}>{value.asOf}</time>
           </p>
@@ -54,7 +55,7 @@ export function Dashboard() {
             <p className="dashboard-check">
               {manilaDay.format(checkedAt) < value.asOf &&
                 "Expiration counts are stale. "}
-              Last expiration check{" "}
+              Last successful expiration check{" "}
               <time dateTime={checkedAt.toISOString()}>
                 {manilaTime.format(checkedAt)} Manila time
               </time>
@@ -67,6 +68,7 @@ export function Dashboard() {
           )}
         </section>
       )}
+      {value && canViewReminders(user) && <ReminderLists />}
     </>
   );
 }
