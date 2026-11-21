@@ -2,6 +2,8 @@
 
 Internal office web application for managing employees, business partners and deployments. See the [MVP plan](documents/mvp-plan.md) for the stack, delivery schedule and acceptance criteria.
 
+See the [CLI setup guide](documents/cli-setup.md) to run without Docker, seed the initial accounts and roles, and set up an office LAN host.
+
 Designs and execution plans live under `documents/superpowers/`. Each pair shares a date and module name.
 
 | Module | Implementation plan | Design specification |
@@ -20,21 +22,22 @@ Use Node 24.15 or newer, pnpm 10.33.2 and PostgreSQL. From the repository root, 
 ```sh
 pnpm install --frozen-lockfile
 pnpm generate
-pnpm migrate
 ```
 
-Create each staff account once. The following zsh commands prompt for a password of at least 12 characters without echoing it. Use `viewer` in place of `hr` when provisioning a read-only account.
+The migration seeds the Administrator group with all grants and the HR group with permission to view, create and edit employee details. It also provisions the initial `admin` account when `INITIAL_ADMIN_PASSWORD` is supplied. Enter the generated password when prompted, using zsh:
 
 ```zsh
-read -rs 'staff_password?HR password: '
-print -rn -- "$staff_password" | pnpm account office-hr hr
-unset staff_password
+read -rs 'initial_admin_password?Initial admin password: '
+INITIAL_ADMIN_PASSWORD="$initial_admin_password" pnpm migrate
+unset initial_admin_password
 pnpm dev
 ```
 
+Running `pnpm migrate` without a password applies the database migrations. When the `admin` account already exists and is active in the Administrator group, rerunning the seed preserves its password. After signing in as `admin`, use **Administration** to create additional roles and staff accounts.
+
 Open the Vite address printed in the terminal and sign in. The web app proxies `/api` to the local API on port 3001. Employee and partner profile and edit URLs support direct navigation and refresh.
 
-Open **Business partners** to search the directory by name, filter by status, and view a partner profile. The stock HR role can maintain partners and view their current deployment rosters. The stock Viewer role can read partner profiles. Named rosters require partner, employee, and deployment read grants.
+Open **Business partners** to search the directory by name, filter by status, and view a partner profile. Named rosters require partner, employee, and deployment read grants.
 
 For regression checks, export `DATABASE_URL` pointing to a separate, disposable PostgreSQL database. The suite uses employee identifier `0017` and cleans up its own fixtures.
 
@@ -44,9 +47,9 @@ pnpm test
 pnpm build
 ```
 
-Open **Deployments** with deployment, employee and partner read grants to inspect placements. HR can book active employees at active partners, extend planned dates, and record a final occupied day before today. Dates are inclusive; a completed placement retains its planned end. Overlapping employee periods return a conflict. The deployment migration reports existing conflicting IDs for review before adding its exclusion constraint.
+Open **Deployments** with deployment, employee and partner read grants to inspect placements. Administrators can book active employees at active partners, extend planned dates, and record a final occupied day before today. Dates are inclusive. A completed placement retains its planned end. Overlapping employee periods return a conflict. The deployment migration reports existing conflicting IDs for review before adding its exclusion constraint.
 
-Open **Contract expiration** to see deployments that are expiring soon or overdue. The API checks on startup and at midnight Manila time. The lead time defaults to 14 calendar days. The stock HR role can view reminders. Provision an account with `pnpm account <username> administrator` using the password prompt pattern above to manage the lead time.
+Open **Contract expiration** to see deployments that are expiring soon or overdue. The API checks on startup and at midnight Manila time. The lead time defaults to 14 calendar days. Administrators can manage the lead time.
 
 ### Project local database
 

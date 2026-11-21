@@ -122,7 +122,7 @@ test("DASH-2 protects names and filters reminder rows independently of office to
   const { first, primary, inactive, expiring, expired } = await seedOffice(db, prefix);
   await reconcileReminders(db, clock);
   const admin = await login("admin");
-  const ceo = await login("ceo", roleTemplates.ceo);
+  const ceo = await login("ceo", ["dashboard.view"]);
   const employeeOnly = await login("employee", ["employee.view"]);
   const missingPartner = await login("restricted", ["dashboard.view", ...reminderReadGrants.filter(grant => grant !== "partner.view")]);
 

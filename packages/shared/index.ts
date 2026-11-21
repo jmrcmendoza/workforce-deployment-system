@@ -23,9 +23,7 @@ export interface SessionUser { accountId: string; username: string; grants: Gran
 
 export const roleTemplateLabels = {
   administrator: "Administrator",
-  hr: "Operations / HR",
-  viewer: "Viewer",
-  ceo: "CEO",
+  hr: "HR",
 } as const;
 export interface RoleGroup { name: string; grants: Grant[] }
 export interface StaffAccount { id: string; username: string; roleName: string; active: boolean }

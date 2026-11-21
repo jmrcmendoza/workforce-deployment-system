@@ -115,7 +115,7 @@ test(
 );
 
 test(
-  "AUTH-2 upgrades stock grants and preserves custom settings across initialization and bootstrap",
+  "AUTH-2 retires unused defaults and preserves custom and assigned roles",
   integration,
   async (t) => {
     const { db, prefix } = fixture(t);
@@ -132,6 +132,20 @@ test(
       ),
       "utf8",
     );
+    const seedMigration = readFileSync(
+      new URL(
+        "../prisma/migrations/20261121060000_seed_initial_roles/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const retireMigration = readFileSync(
+      new URL(
+        "../prisma/migrations/20261121070000_remove_unused_role_defaults/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
     const rollback = new Error("Roll back template fixtures");
 
     // The built-in names are shared. Restore their prior state by rolling back the test transaction.
@@ -140,8 +154,12 @@ test(
         await tx.role.deleteMany({
           where: { name: "ceo", accounts: { none: {} } },
         });
-        const existingCeo = await tx.role.findUnique({
+        const assignedCeo = await tx.role.findUnique({
           where: { name: "ceo" },
+        });
+        await tx.role.createMany({
+          data: { name: "ceo", grants: ["dashboard.view"] },
+          skipDuplicates: true,
         });
         for (const [name, grants] of [
           ["administrator", previousAdmin],
@@ -162,6 +180,8 @@ test(
           },
         });
         await tx.$executeRawUnsafe(migration);
+        await tx.$executeRawUnsafe(seedMigration);
+        await tx.$executeRawUnsafe(retireMigration);
         await initializeRoleTemplates(tx);
         const readGrants = async (name: string) =>
           (await tx.role.findUniqueOrThrow({ where: { name } })).grants;
@@ -171,17 +191,38 @@ test(
         );
         assert.deepEqual(resolveGrants(await readGrants("hr")), resolveGrants(roleTemplates.hr));
         assert.deepEqual(await readGrants("viewer"), legacyViewer);
-        assert.deepEqual(await readGrants("ceo"), existingCeo?.grants ?? roleTemplates.ceo);
+        assert.deepEqual(
+          await tx.role.findUnique({ where: { name: "ceo" } }),
+          assignedCeo,
+        );
         assert.equal((await tx.account.findUniqueOrThrow({ where: { id: hr.id } })).roleName, "hr");
 
+        const stockViewer = ["employee.view", "partner.view"];
+        const viewer = await tx.account.create({
+          data: {
+            username: `${prefix}-viewer`,
+            roleName: "viewer",
+            passwordHash: await hashPassword(password),
+          },
+        });
+        await tx.role.update({
+          where: { name: "viewer" },
+          data: { grants: stockViewer },
+        });
         await tx.role.update({
           where: { name: "hr" },
           data: { grants: ["employee.view"] },
         });
         await tx.$executeRawUnsafe(migration);
+        await tx.$executeRawUnsafe(seedMigration);
+        await tx.$executeRawUnsafe(retireMigration);
         assert.equal((await initializeRoleTemplates(tx)).count, 0);
         assert.deepEqual(await readGrants("hr"), ["employee.view"]);
-        assert.deepEqual(await readGrants("viewer"), legacyViewer);
+        assert.deepEqual(await readGrants("viewer"), stockViewer);
+        assert.equal(
+          (await tx.account.findUniqueOrThrow({ where: { id: viewer.id } })).roleName,
+          "viewer",
+        );
 
         const bootstrap = {
           username: `${prefix}-bootstrap`,
@@ -309,7 +350,7 @@ test(
 );
 
 test(
-  "AUTH-3 separates HR writes, read-only deployments and CEO aggregate access",
+  "AUTH-3 scopes HR to employee details and supports custom read-only roles",
   integration,
   async (t) => {
     const { db, prefix, login } = fixture(t);
@@ -326,11 +367,12 @@ test(
       });
       return (await login(username, password)).request;
     }
+    const admin = await staff("admin", roleTemplates.administrator);
     const hr = await staff("hr", roleTemplates.hr);
-    const viewer = await staff("viewer", roleTemplates.viewer);
-    const ceo = await staff("ceo", roleTemplates.ceo);
-    const custom = await staff("deployment-reader", [...roleTemplates.viewer, "deployment.view"]);
-    const previousDashboard = await hr("/dashboard");
+    const viewer = await staff("viewer", ["employee.view", "partner.view"]);
+    const ceo = await staff("ceo", ["dashboard.view"]);
+    const custom = await staff("deployment-reader", ["employee.view", "partner.view", "deployment.view"]);
+    const previousDashboard = await admin("/dashboard");
     assert.equal(previousDashboard.status, 200);
     const previousTotals = await previousDashboard.json();
 
@@ -341,7 +383,18 @@ test(
     });
     assert.equal(fellow.status, 201);
     const employee = await fellow.json();
-    const business = await hr("/partners", "POST", {
+    const employeePath = "/employees/" + employee.id;
+    assert.equal((await hr("/employees")).status, 200);
+    assert.equal((await hr(employeePath)).status, 200);
+    const edited = await hr(employeePath, "PATCH", { name: "Updated Staff" });
+    assert.equal(edited.status, 200);
+    assert.equal((await edited.json()).name, "Updated Staff");
+    assert.equal(
+      (await hr(employeePath + "/status", "PATCH", { status: "Inactive" })).status,
+      403,
+    );
+
+    const business = await admin("/partners", "POST", {
       name: `${prefix} Business`,
     });
     assert.equal(business.status, 201);
@@ -355,7 +408,7 @@ test(
       start: tomorrow,
       end: tomorrow,
     };
-    const booked = await hr("/deployments", "POST", booking);
+    const booked = await admin("/deployments", "POST", booking);
     assert.equal(booked.status, 201);
     const deployment = await booked.json();
 
@@ -391,7 +444,15 @@ test(
     }
     assert.equal((await viewer("/deployments")).status, 403);
     assert.equal((await custom("/deployments/" + deployment.id)).status, 200);
-    assert.equal((await hr("/settings/reminders")).status, 403);
+    for (const path of [
+      "/partners",
+      "/deployments",
+      "/dashboard",
+      "/settings/reminders",
+      "/users",
+    ]) {
+      assert.equal((await hr(path)).status, 403);
+    }
 
     const dashboard = await ceo("/dashboard");
     assert.equal(dashboard.status, 200);
@@ -410,7 +471,7 @@ test(
       "expiring",
       "unassignedEmployees",
     ]);
-    assert.deepEqual(await (await hr("/dashboard")).json(), totals);
+    assert.deepEqual(await (await admin("/dashboard")).json(), totals);
     for (const path of [
       "/employees/" + employee.id,
       "/partners/" + partner.id + "/deployments",

@@ -2,7 +2,6 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
   allGrants,
-  grantCatalogue,
   isGrant,
   resolveGrants,
   roleTemplateLabels,
@@ -16,15 +15,7 @@ import { hashPassword } from "./session.ts";
 
 export const roleTemplates = {
   administrator: allGrants,
-  hr: [
-    ...grantCatalogue.Employees,
-    ...grantCatalogue["Business partners"],
-    ...grantCatalogue.Deployments,
-    "monitoring.view",
-    "dashboard.view",
-  ],
-  viewer: ["employee.view", "partner.view"],
-  ceo: ["dashboard.view"],
+  hr: ["employee.view", "employee.create", "employee.edit"],
 } satisfies Record<keyof typeof roleTemplateLabels, readonly Grant[]>;
 
 export function initializeRoleTemplates(db: Prisma.TransactionClient) {

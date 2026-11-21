@@ -4,7 +4,7 @@ import { newAccount, provisionAccount, roleTemplates } from "./roles.ts";
 
 const [username, roleName] = process.argv.slice(2);
 if (!username?.trim() || username.length > 128 || !Object.hasOwn(roleTemplates, roleName)) {
-  throw new Error("Usage: pnpm account <username> <administrator|hr|viewer|ceo> (supply password on stdin)");
+  throw new Error("Usage: pnpm account <username> <administrator|hr> (supply password on stdin)");
 }
 if (process.stdin.isTTY) throw new Error("Pipe the password on stdin to avoid echoing it.");
 const password = (await text(process.stdin)).replace(/\r?\n$/, "");
