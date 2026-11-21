@@ -8,6 +8,7 @@ import { formatDay, officeDay, parseDateInput, previousDay } from "./officeDates
 import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
 import { EmployeePicker } from "./components/ui/EmployeePicker";
+import { FilterPanel } from "./components/ui/FilterPanel";
 import { FilterChips, ListFeedback } from "./components/ui/ListFeedback";
 import { RowActions } from "./components/ui/RowActions";
 import { Select } from "./components/ui/Select";
@@ -41,39 +42,31 @@ function Badge({ value }: { value: Deployment["status"] }) {
   return <span className={"badge " + value.toLowerCase()}>{value}</span>;
 }
 
-function StatusSelect({ name, value, onChange, toolbar }: {
-  name?: string; value: string; onChange: (value: string) => void; toolbar?: boolean;
-}) {
-  return <Select className={toolbar ? "toolbar-select deployment-quick-filter" : undefined} name={name} aria-label="Status" value={value} onChange={e => onChange(e.target.value)}>
-    <option value="">{toolbar ? "Status" : "All statuses"}</option>
-    {deploymentStatuses.map(status => <option key={status}>{status}</option>)}
-  </Select>;
-}
-
-function PartnerSelect({ name, value, partners, onChange, required, toolbar, errorId }: {
+function PartnerSelect({ name, value, partners, onChange, required, errorId }: {
   name?: string; value: string; partners: Partner[]; onChange: (value: string) => void; required?: boolean;
-  toolbar?: boolean; errorId?: string;
+  errorId?: string;
 }) {
-  const emptyLabel = toolbar ? "Business partner" : required ? "Select a business partner" : "All business partners";
-  return <Select className={toolbar ? "toolbar-select toolbar-select-partner deployment-quick-filter" : undefined}
-    name={name} aria-label="Business partner" aria-invalid={Boolean(errorId) || undefined} aria-describedby={errorId}
+  return <Select name={name} aria-label="Business partner" aria-invalid={Boolean(errorId) || undefined} aria-describedby={errorId}
     value={value} required={required} onChange={e => onChange(e.target.value)}>
-    <option value="">{emptyLabel}</option>
+    <option value="">{required ? "Select a business partner" : "All business partners"}</option>
     {value && !partners.some(partner => partner.id === value) && <option value={value}>Selected partner unavailable</option>}
     {partners.map(partner => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
   </Select>;
 }
 
-function MoreFilters({ values, partners, onClose, onApply }: {
-  values: Record<string, string>; partners: Partner[]; onClose: () => void; onApply: (values: Record<string, string>) => void;
+function DeploymentFilters({ values, partners, onApply }: {
+  values: Record<string, string>;
+  partners: ReturnType<typeof useList<Partner[]>>;
+  onApply: (values: Record<string, string>) => void;
 }) {
-  const [draft, setDraft] = useState<Record<string, string>>(() => ({
-    ...values,
+  const [draft, setDraft] = useState(() => ({
+    partnerId: values.partnerId ?? "",
+    status: values.status ?? "",
     from: values.from ? formatDay(values.from) : "",
     to: values.to ? formatDay(values.to) : "",
   }));
   const [error, setError] = useState<{ field: "from" | "to"; text: string }>();
-  function set(key: string, value: string) {
+  function set(key: keyof typeof draft, value: string) {
     setDraft(previous => ({ ...previous, [key]: value }));
     setError(undefined);
   }
@@ -94,24 +87,32 @@ function MoreFilters({ values, partners, onClose, onApply }: {
     }
     onApply({ ...draft, from: from ?? "", to: to ?? "" });
   }
-  return <Dialog title="More filters" dirty={false} onClose={onClose}>{cancel =>
-    <form onSubmit={apply} className="dialog-form">
-      <div className="dialog-body stack">
-        <label>Business partner<PartnerSelect name="partnerId" value={draft.partnerId ?? ""} partners={partners} onChange={value => set("partnerId", value)} /></label>
-        <label>Status<StatusSelect name="status" value={draft.status ?? ""} onChange={value => set("status", value)} /></label>
-        <fieldset className="stack"><legend>Placement overlaps</legend>
-          <div className="grid">
-            <DateField name="from" label="From" value={draft.from} onChange={value => set("from", value)}
-              errorId={error?.field === "from" ? "filter-range-error" : undefined} />
-            <DateField name="to" label="Through" value={draft.to} onChange={value => set("to", value)}
-              min={parseDateInput(draft.from)} errorId={error?.field === "to" ? "filter-range-error" : undefined} />
-          </div>
-          {error && <p className="field-error" id="filter-range-error" role="alert">{error.text}</p>}
-        </fieldset>
+  return <form onSubmit={apply} className="filter-panel-form">
+    <div className="filter-panel-body stack">
+      <div>
+        <label>Business partner<PartnerSelect name="partnerId" value={draft.partnerId} partners={partners.value ?? []} onChange={value => set("partnerId", value)} /></label>
+        {partners.updating && <p className="muted" role="status">Loading business partners…</p>}
+        {partners.error && <div className="list-feedback" role="alert">Business partner filter unavailable. <Button type="button" variant="secondary" onClick={partners.retry}>Retry</Button></div>}
       </div>
-      <div className="dialog-actions"><Button type="button" variant="secondary" onClick={cancel}>Cancel</Button><Button>Apply filters</Button></div>
-    </form>}
-  </Dialog>;
+      <label>Status
+        <Select name="status" value={draft.status} onChange={event => set("status", event.target.value)}>
+          <option value="">All statuses</option>
+          {deploymentStatuses.map(status => <option key={status}>{status}</option>)}
+        </Select>
+      </label>
+      <fieldset className="stack"><legend>Placement overlaps</legend>
+        <DateField name="from" label="From" value={draft.from} onChange={value => set("from", value)}
+          errorId={error?.field === "from" ? "filter-range-error" : undefined} />
+        <DateField name="to" label="Through" value={draft.to} onChange={value => set("to", value)}
+          min={parseDateInput(draft.from)} errorId={error?.field === "to" ? "filter-range-error" : undefined} />
+        {error && <p className="field-error" id="filter-range-error" role="alert">{error.text}</p>}
+      </fieldset>
+    </div>
+    <div className="filter-panel-actions">
+      <Button type="button" variant="secondary" onClick={() => { setDraft({ partnerId: "", status: "", from: "", to: "" }); setError(undefined); }}>Reset</Button>
+      <Button type="submit">Apply filters</Button>
+    </div>
+  </form>;
 }
 
 function DeploymentForm({ mutation, onClose, onSave }: {
@@ -252,7 +253,6 @@ function DeploymentList({ user }: { user: SessionUser }) {
   const read = canRead(user);
   const book = links(user) && user.grants.includes("deployment.create");
   const [revision, setRevision] = useState(0);
-  const [filterPanel, setFilterPanel] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState<Employee>();
   const [mutation, setMutation] = useState<Mutation>();
   const [receipt, setReceipt] = useState<{ row: Deployment; text: string }>();
@@ -319,13 +319,13 @@ function DeploymentList({ user }: { user: SessionUser }) {
     {read && <>
       <div className="toolbar list-toolbar deployment-toolbar">
         <EmployeePicker label="Employee search" onSelect={item => { if (item) { setSelectedEmployee(item); filters.select("employeeId", item.id); } }} />
-        <StatusSelect toolbar value={values.status ?? ""} onChange={status => filters.select("status", status)} />
-        <PartnerSelect toolbar value={values.partnerId ?? ""} partners={partners.value ?? []} onChange={id => filters.select("partnerId", id)} />
-        <Button type="button" variant="secondary" onClick={event => { event.currentTarget.focus(); setFilterPanel(true); }}>More filters{chips.length > 0 && " (" + chips.length + ")"}</Button>
+        <FilterPanel count={chips.length - Number(Boolean(values.employeeId))}>{close =>
+          <DeploymentFilters values={values} partners={partners}
+            onApply={draft => { filters.filter({ ...values, ...draft }); close(); }} />
+        }</FilterPanel>
         {book && <div className="compact-book"><Button onClick={openBooking}><Plus size={17} aria-hidden="true" /> Book deployment</Button></div>}
       </div>
       {filters.invalid && <p className="list-feedback" role="status">Some filters could not be restored from this address.</p>}
-      {partners.error && <div className="list-feedback" role="alert">Business partner filter unavailable. <Button variant="secondary" onClick={partners.retry}>Retry</Button></div>}
       <FilterChips chips={chips} remove={filters.remove} clear={clear} />
       <ListFeedback updating={results.updating} error={results.error} count={results.value?.length}
         label="deployment" filtered={Boolean(chips.length)} retry={results.retry} clear={clear} />
@@ -352,8 +352,6 @@ function DeploymentList({ user }: { user: SessionUser }) {
         <p className="muted list-note">All dates in Manila time</p>
       </>}
     </>}
-    {filterPanel && <MoreFilters values={values} partners={partners.value ?? []} onClose={() => setFilterPanel(false)}
-      onApply={draft => { filters.filter({ ...draft, employeeId: values.employeeId }); setFilterPanel(false); }} />}
     {mutation && <DeploymentForm mutation={mutation} onSave={saved} onClose={() => setMutation(undefined)} />}
   </>;
 }

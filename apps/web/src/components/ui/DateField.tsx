@@ -135,7 +135,8 @@ export function DateField({
   const canGoForward = month !== max.slice(0, 7);
   return (
     <div ref={field} className="date-field" onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setActive(undefined);
+      // A click inside the calendar can blur the current control without focusing another one.
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setActive(undefined);
     }} onKeyDown={event => {
       if (open && event.key === "Escape") {
         event.preventDefault();
@@ -164,7 +165,11 @@ export function DateField({
       </div>
       <span id={id + "-hint"} className="sr-only">Enter a date as DD MMM YYYY or YYYY-MM-DD, or press Alt and Down Arrow to open the calendar.</span>
       {active && <div ref={panel} id={id + "-calendar"} className="calendar-popover"
-        popover="manual" role="dialog" aria-label={label + " calendar"}>
+        popover="manual" role="dialog" aria-label={label + " calendar"} tabIndex={-1} onClick={event => {
+          if (field.current?.contains(document.activeElement)) return;
+          const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button:enabled") : null;
+          (button ?? event.currentTarget).focus({ preventScroll: true });
+        }}>
         <header className="calendar-header">
           <button type="button" aria-label="Previous month" aria-disabled={!canGoBack}
             onClick={() => { if (canGoBack) setActive(limitDay(addMonths(active, -1), min, max)); }}><ChevronLeft size={18} aria-hidden="true" /></button>

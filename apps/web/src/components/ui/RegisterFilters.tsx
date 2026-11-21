@@ -1,8 +1,11 @@
 import { Search } from "lucide-react";
+import { useState } from "react";
 import { statuses, type SessionUser } from "@wdms/shared";
 import { useList } from "../../api";
 import { filterParams, registerRules, useFilters } from "../../listFilters";
 import { listAddress, useListReturn } from "../../listReturn";
+import { Button } from "./Button";
+import { FilterPanel } from "./FilterPanel";
 import { FilterChips, ListFeedback, type Chip } from "./ListFeedback";
 import { Select } from "./Select";
 
@@ -13,6 +16,24 @@ export function useRegister<Row>(root: string, user: SessionUser, revision: numb
   const list = useList<Row[]>(address, revision);
   useListReturn(user.accountId, root, address, !list.updating && !list.error && list.value !== undefined);
   return { filters, list, address, suffix: address.slice(root.length) };
+}
+
+function StatusFilter({ status, apply }: { status: string; apply: (status: string) => void }) {
+  const [draft, setDraft] = useState(status);
+  return <form className="filter-panel-form" onSubmit={event => { event.preventDefault(); apply(draft); }}>
+    <div className="filter-panel-body">
+      <label>Status
+        <Select value={draft} onChange={event => setDraft(event.target.value)}>
+          <option value="">All statuses</option>
+          {statuses.map(status => <option key={status}>{status}</option>)}
+        </Select>
+      </label>
+    </div>
+    <div className="filter-panel-actions">
+      <Button type="button" variant="secondary" onClick={() => setDraft("")}>Reset</Button>
+      <Button type="submit">Apply filters</Button>
+    </div>
+  </form>;
 }
 
 export function RegisterFilters({ filters, list, label, searchLabel }: {
@@ -33,10 +54,9 @@ export function RegisterFilters({ filters, list, label, searchLabel }: {
         <input type="search" placeholder={searchLabel} value={filters.search}
           maxLength={200} onChange={event => filters.typeSearch(event.target.value)} />
       </label>
-      <Select className="toolbar-select" aria-label="Status" value={filters.values.status ?? ""} onChange={event => filters.select("status", event.target.value)}>
-        <option value="">Status</option>
-        {statuses.map(status => <option key={status}>{status}</option>)}
-      </Select>
+      <FilterPanel count={filters.values.status ? 1 : 0}>{close =>
+        <StatusFilter status={filters.values.status ?? ""} apply={status => { filters.select("status", status); close(); }} />
+      }</FilterPanel>
     </div>
     {filters.invalid && <p className="list-feedback" role="status">Some filters could not be restored from this address.</p>}
     <FilterChips chips={chips} remove={filters.remove} clear={clear} />
