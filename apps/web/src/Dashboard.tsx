@@ -1,74 +1,46 @@
 import type { DashboardSummary, SessionUser } from "@wdms/shared";
-import { useResource } from "./api";
-import { canViewReminders, ReminderLists } from "./Reminders";
+import { useList } from "./api";
+import { canViewReminders, officeTime, ReminderLists } from "./Reminders";
+import { formatDay, officeDay } from "./officeDates";
+import { Button } from "./components/ui/Button";
 
 const measures = {
   activeEmployees: "Active employees",
-  activePartners: "Active business partners",
+  activePartners: "Active partners",
   activeDeployments: "Active deployments",
   unassignedEmployees: "Unassigned employees",
-  expiring: "Assignments nearing expiration",
-  expired: "Expired assignments",
+  expiring: "Expiring soon",
+  expired: "Expired",
 } satisfies Partial<Record<keyof DashboardSummary, string>>;
-const manilaDay = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Manila",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-const manilaTime = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Manila",
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 
 export function Dashboard({ user }: { user: SessionUser }) {
-  const { value, error } = useResource<DashboardSummary>("/dashboard");
-  const checkedAt = value?.checkedAt ? new Date(value.checkedAt) : null;
-  return (
-    <>
-      <h1>Dashboard</h1>
-      {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      ) : !value ? (
-        <p className="card state" role="status">
-          Loading dashboard…
-        </p>
-      ) : (
-        <section className="card form dashboard-summary" aria-label="Office totals">
-          <p>
-            Manila office date <time dateTime={value.asOf}>{value.asOf}</time>
-          </p>
-          <dl className="grid dashboard-totals">
-            {(Object.keys(measures) as Array<keyof typeof measures>).map(
-              (key) => (
-                <div key={key}>
-                  <dt>{measures[key]}</dt>
-                  <dd>{value[key] ?? "Unavailable"}</dd>
-                </div>
-              ),
-            )}
-          </dl>
-          {checkedAt ? (
-            <p className="dashboard-check">
-              {manilaDay.format(checkedAt) < value.asOf &&
-                "Expiration counts are stale. "}
-              Last successful expiration check{" "}
-              <time dateTime={checkedAt.toISOString()}>
-                {manilaTime.format(checkedAt)} Manila time
-              </time>
-              .
-            </p>
-          ) : (
-            <p className="dashboard-check">
-              The first expiration check is pending.
-            </p>
-          )}
-        </section>
-      )}
-      {value && canViewReminders(user) && <ReminderLists />}
-    </>
-  );
+  const { value, error, updating, retry } = useList<DashboardSummary>("/dashboard");
+  const lastCheck = value?.checkedAt ? new Date(value.checkedAt) : null;
+  const stale = lastCheck && value && officeDay(lastCheck) < value.asOf;
+  const hasFollowUp = canViewReminders(user);
+  return <>
+    <div className="title-row">
+      <h1 tabIndex={-1} data-results-heading>Dashboard</h1>
+      {value && <p className="muted"><time dateTime={value.asOf}>{formatDay(value.asOf)}</time> · Manila office</p>}
+    </div>
+    {error && <div className="list-feedback" role="alert"><p>{error}</p><Button type="button" variant="secondary" onClick={retry}>Retry</Button></div>}
+    {updating && <p className="sr-only" role="status">Loading dashboard…</p>}
+    {(value || updating) && <section className="dashboard-summary" aria-label="Office totals" aria-busy={updating}>
+      <dl className="dashboard-totals">
+        {(Object.keys(measures) as Array<keyof typeof measures>).map(key => (
+          <div className={"card dashboard-tile dashboard-tile-" + key} key={key}>
+            <dt>{measures[key]}</dt>
+            <dd>{updating && !value ? <span className="tile-placeholder" aria-hidden="true" /> : value?.[key] ?? "Unavailable"}</dd>
+          </div>
+        ))}
+      </dl>
+      {value && (!hasFollowUp || stale || !lastCheck) && <p className="dashboard-check">
+        {lastCheck ? <>
+          {stale && "Expiration counts are from the last successful check. "}
+          Last check <time dateTime={lastCheck.toISOString()}>{officeTime.format(lastCheck)}</time> · Manila
+        </> : "The first expiration check is pending."}
+      </p>}
+    </section>}
+    {hasFollowUp && <ReminderLists />}
+  </>;
 }

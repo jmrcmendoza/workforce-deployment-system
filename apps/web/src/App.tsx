@@ -1,12 +1,5 @@
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
-import { Layers3, LogOut } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeftRight, Building2, CalendarClock, LayoutDashboard, Layers3, LogOut, Menu, ShieldCheck, UsersRound, X } from "lucide-react";
 import { deploymentLinkGrants, type SessionUser } from "@wdms/shared";
 import { api, ApiError, message } from "./api";
 import { Button } from "./components/ui/Button";
@@ -16,46 +9,91 @@ import { Employees } from "./Employees";
 import { canViewReminders, Reminders } from "./Reminders";
 import { Administration } from "./Roles";
 import { Dashboard } from "./Dashboard";
-import {
-  authorizedDraft,
-  EmployeeDraftContext,
-  type EmployeeDraft,
-} from "./employeeDraft";
+import { authorizedDraft, EmployeeDraftContext, type EmployeeDraft } from "./employeeDraft";
+import { clearListMemory } from "./listReturn";
 
 function AccessDenied() {
-  return (
-    <>
-      <h1>Access denied</h1>
-      <p className="card state">
-        Your account does not have access to this page.
-      </p>
-    </>
-  );
+  return <>
+    <h1 tabIndex={-1}>Access denied</h1>
+    <p className="card state">Your account does not have access to this page.</p>
+  </>;
+}
+
+function destinations(user?: SessionUser | null) {
+  const has = (grant: SessionUser["grants"][number]) => user?.grants.includes(grant) ?? false;
+  const employees = has("employee.view");
+  const partners = has("partner.view");
+  return [
+    { area: "dashboard", href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, allowed: has("dashboard.view") },
+    { area: "employees", href: employees ? "/employees" : "/employees/new", label: employees ? "Employees" : "Add employee", icon: UsersRound, allowed: employees || has("employee.create") },
+    { area: "partners", href: partners ? "/partners" : "/partners/new", label: partners ? "Business partners" : "Add partner", icon: Building2, allowed: partners || has("partner.create") },
+    { area: "deployments", href: "/deployments", label: "Deployments", icon: ArrowLeftRight, allowed: deploymentLinkGrants.every(has) && (has("deployment.view") || has("deployment.create")) },
+    { area: "reminders", href: "/reminders", label: "Contract expiration", icon: CalendarClock, allowed: Boolean(user && (canViewReminders(user) || has("monitoring.manage"))) },
+    { area: "users", href: "/users", label: "Administration", icon: ShieldCheck, allowed: has("administration.manage") },
+  ].filter(item => item.allowed);
+}
+
+function allowedAddress(user: SessionUser, path: string) {
+  const normalized = path.replace(/\/$/, "") || "/";
+  const area = normalized.split("/")[1];
+  const grant = (name: SessionUser["grants"][number]) => user.grants.includes(name);
+  if (area === "employees" || area === "partners") {
+    const subject = area === "employees" ? "employee" : "partner";
+    if (normalized === "/" + area + "/new") return grant(`${subject}.create`);
+    const record = /^\/(employees|partners)\/[\da-f-]+(\/edit)?$/i.exec(normalized);
+    return grant(`${subject}.view`) && (normalized === "/" + area || Boolean(record && (!record[2] || grant(`${subject}.edit`))));
+  }
+  const item = destinations(user).find(item => item.area === (area === "roles" ? "users" : area));
+  if (!item) return false;
+  return normalized === item.href || normalized === "/roles" ||
+    (area === "deployments" && /^\/deployments\/[\da-f-]+$/i.test(normalized) && grant("deployment.view"));
+}
+
+function Brand({ href }: { href?: string }) {
+  const contents = <><span className="logo"><Layers3 size={22} aria-hidden="true" /></span>
+    <span>Workforce<small>Deployment System</small></span></>;
+  return href ? <a className="brand" href={href}>{contents}</a> : <div className="brand">{contents}</div>;
 }
 
 export function App() {
   const [user, setUser] = useState<SessionUser | null>();
   const [draft, remember] = useState<EmployeeDraft>();
+  const [restoreEmployeeForm, setRestoreEmployeeForm] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pathname, setPathname] = useState(location.pathname);
   const pendingAccess = useRef<AbortController | null>(null);
+  const lastAccess = useRef<SessionUser>(undefined);
+  const submitting = useRef(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const firstDestination = useRef<HTMLAnchorElement>(null);
+
   const refreshAccess = useCallback((initial = false) => {
     pendingAccess.current?.abort();
     const controller = new AbortController();
     pendingAccess.current = controller;
-    api<SessionUser>("/session", "GET", undefined, controller.signal)
-      .then((signedIn) => {
-        if (controller.signal.aborted) return;
-        remember((previous) => authorizedDraft(previous, signedIn));
-        setUser(signedIn);
-      })
-      .catch((e) => {
-        if (controller.signal.aborted) return;
-        if (e instanceof ApiError && e.status === 401) {
-          setUser(null);
-          if (!initial) setError("Your session expired. Sign in to continue.");
-        } else setError(message(e));
-      });
+    api<SessionUser>("/session", "GET", undefined, controller.signal).then(next => {
+      if (controller.signal.aborted) return;
+      const previous = lastAccess.current;
+      if (previous && (previous.accountId !== next.accountId || previous.grants.some(grant => !next.grants.includes(grant)))) {
+        clearListMemory(previous.accountId);
+      }
+      lastAccess.current = next;
+      remember(previous => authorizedDraft(previous, next));
+      setUser(next);
+      if (initial) setError("");
+    }).catch(e => {
+      if (controller.signal.aborted) return;
+      if (e instanceof ApiError && e.status === 401) {
+        clearListMemory();
+        lastAccess.current = undefined;
+        setUser(null);
+        setShowPassword(false);
+        if (!initial) setError("Your session expired. Sign in to continue.");
+      } else setError(message(e));
+    });
   }, []);
 
   useEffect(() => {
@@ -63,228 +101,189 @@ export function App() {
     const refresh = () => refreshAccess();
     const expire = () => {
       pendingAccess.current?.abort();
+      clearListMemory();
+      lastAccess.current = undefined;
       setUser(null);
+      setShowPassword(false);
+      setMenuOpen(false);
+      setRestoreEmployeeForm(true);
       setError("Your session expired. Sign in to continue.");
+    };
+    const restorePath = () => { setPathname(location.pathname); setMenuOpen(false); };
+    const restoreSession = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setUser(undefined);
+      refreshAccess(true);
     };
     window.addEventListener("access-denied", refresh);
     window.addEventListener("session-expired", expire);
+    window.addEventListener("popstate", restorePath);
+    window.addEventListener("pageshow", restoreSession);
     return () => {
       pendingAccess.current?.abort();
       window.removeEventListener("access-denied", refresh);
       window.removeEventListener("session-expired", expire);
+      window.removeEventListener("popstate", restorePath);
+      window.removeEventListener("pageshow", restoreSession);
     };
   }, [refreshAccess]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    firstDestination.current?.focus();
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setMenuOpen(false);
+      menuTrigger.current?.focus();
+    }
+    const desktop = matchMedia("(min-width: 768px)");
+    const resize = () => { if (desktop.matches) setMenuOpen(false); };
+    window.addEventListener("keydown", dismiss);
+    desktop.addEventListener("change", resize);
+    return () => {
+      window.removeEventListener("keydown", dismiss);
+      desktop.removeEventListener("change", resize);
+    };
+  }, [menuOpen]);
+
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    if (submitting.current) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
-      const signedIn = await api<SessionUser>(
-        "/session",
-        "POST",
-        Object.fromEntries(data),
-      );
-      remember((previous) => authorizedDraft(previous, signedIn));
+      const signedIn = await api<SessionUser>("/session", "POST", Object.fromEntries(data));
+      const home = destinations(signedIn)[0]?.href ?? "/";
+      if (!allowedAddress(signedIn, location.pathname)) {
+        history.replaceState(null, "", home);
+        setPathname(home);
+      }
+      remember(previous => authorizedDraft(previous, signedIn));
+      lastAccess.current = signedIn;
+      setShowPassword(false);
       setUser(signedIn);
     } catch (e) {
-      setError(message(e));
+      setError(e instanceof ApiError && e.status === 401 ? "Check your username and password and try again." : message(e));
+      const password = form.elements.namedItem("password");
+      if (password instanceof HTMLInputElement) password.value = "";
+      setShowPassword(false);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
+
   async function logout() {
+    if (submitting.current) return;
     pendingAccess.current?.abort();
-    remember(undefined);
+    submitting.current = true;
     setBusy(true);
+    setError("");
     try {
       await api("/session", "DELETE");
-      window.location.assign("/");
+      remember(undefined);
+      clearListMemory();
+      setUser(null);
+      window.location.replace("/");
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setUser(null);
-      else setError(message(e));
+      if (e instanceof ApiError && e.status === 401) {
+        remember(undefined);
+        clearListMemory();
+        setUser(null);
+      } else setError(message(e));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
-  const has = (grant: SessionUser["grants"][number]) =>
-    user?.grants.includes(grant) ?? false;
-  const canViewEmployees = has("employee.view");
-  const canViewPartners = has("partner.view");
-  const canOpenDeployments =
-    deploymentLinkGrants.every(has) &&
-    (has("deployment.view") || has("deployment.create"));
-  const canOpenReminders =
-    user && (canViewReminders(user) || has("monitoring.manage"));
-  const canAdminister = has("administration.manage");
-  const modules = [
-    {
-      area: "employees",
-      href: canViewEmployees ? "/employees" : "/employees/new",
-      label: canViewEmployees ? "Employees" : "Add employee",
-      allowed: canViewEmployees || has("employee.create"),
-    },
-    {
-      area: "partners",
-      href: canViewPartners ? "/partners" : "/partners/new",
-      label: canViewPartners ? "Business partners" : "Add partner",
-      allowed: canViewPartners || has("partner.create"),
-    },
-    {
-      area: "deployments",
-      href: "/deployments",
-      label: "Deployments",
-      allowed: canOpenDeployments,
-    },
-    {
-      area: "reminders",
-      href: "/reminders",
-      label: "Contract expiration",
-      allowed: canOpenReminders,
-    },
-    {
-      area: "dashboard",
-      href: "/dashboard",
-      label: "Dashboard",
-      allowed: has("dashboard.view"),
-    },
-    {
-      area: "users",
-      href: "/users",
-      label: "Administration",
-      allowed: canAdminister,
-    },
-  ].filter((module) => module.allowed);
+
+  if (user === undefined) return <main className="session-check">
+    <div className="card state">
+      {error ? <><p role="alert">{error}</p><Button onClick={() => refreshAccess(true)}>Retry</Button></> :
+        <p role="status">Checking session…</p>}
+    </div>
+  </main>;
+
+  if (user === null) return <main className="signin-layout">
+    <div className="signin-brand"><Brand /><p>Workforce<br />Deployment<br />System</p><Layers3 className="signin-mark" strokeWidth={0.45} aria-hidden="true" /></div>
+    <div className="signin-content">
+      <section className="card login">
+        <h1>Staff sign in</h1>
+        <form onSubmit={login}>
+          <label>Username<input name="username" autoComplete="username" required maxLength={128} readOnly={busy} /></label>
+          <div className="password-field">
+            <label>Password<input id="signin-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required maxLength={1024} readOnly={busy} /></label>
+            <button type="button" className="password-toggle" aria-controls="signin-password" onClick={() => setShowPassword(value => !value)}>{showPassword ? "Hide" : "Show"}</button>
+            <span className="sr-only" role="status">{showPassword ? "Password visible" : "Password hidden"}</span>
+          </div>
+          {error && <p className="error" role="alert">{error}</p>}
+          <Button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+        </form>
+      </section>
+    </div>
+  </main>;
+
+  const modules = destinations(user);
   const home = modules[0]?.href ?? "/";
-  const path = location.pathname === "/" ? home : location.pathname;
+  const path = pathname === "/" ? home : pathname;
   const area = path.split("/")[1];
-  const administration = area === "users" || area === "roles";
+  const selected = modules.find(module => module.area === (area === "roles" ? "users" : area));
+  const pageLabel = selected?.label ?? "Staff workspace";
 
   function staffPage(staff: SessionUser) {
+    if (path === "/") return <>
+      <h1 tabIndex={-1}>Staff workspace</h1>
+      <p className="card state">Your account has no modules assigned.</p>
+    </>;
     switch (area) {
       case "users":
       case "roles":
-        return canAdminister ? (
-          <Administration page={area} refreshAccess={refreshAccess} />
-        ) : (
-          <AccessDenied />
-        );
+        return selected ? <Administration page={area} refreshAccess={refreshAccess} /> : <AccessDenied />;
       case "dashboard":
-        return has("dashboard.view") ? <Dashboard user={staff} /> : <AccessDenied />;
+        return selected ? <Dashboard user={staff} /> : <AccessDenied />;
       case "reminders":
-        return canOpenReminders ? <Reminders user={staff} /> : <AccessDenied />;
+        return selected ? <Reminders user={staff} /> : <AccessDenied />;
       case "deployments":
-        return canOpenDeployments ? (
-          <Deployments user={staff} />
-        ) : (
-          <AccessDenied />
-        );
+        return selected ? <Deployments user={staff} path={path} /> : <AccessDenied />;
       case "partners":
         return <Partners user={staff} path={path} />;
-      case "":
-        return (
-          <>
-            <h1>Staff workspace</h1>
-            <p className="card state">Your account has no modules assigned.</p>
-          </>
-        );
+      case "employees":
+        return <EmployeeDraftContext.Provider value={{ draft, remember }}>
+          <Employees user={staff} path={path} restoreEditor={restoreEmployeeForm} />
+        </EmployeeDraftContext.Provider>;
       default:
-        return (
-          <EmployeeDraftContext.Provider value={{ draft, remember }}>
-            <Employees user={staff} />
-          </EmployeeDraftContext.Provider>
-        );
+        return <><h1 tabIndex={-1}>Page not found</h1><a className="back" href={home}>Staff workspace</a></>;
     }
   }
 
-  return (
-    <>
-      <header className="masthead">
-        <div className="bar">
-          <a className="brand" href={home}>
-            <span className="logo">
-              <Layers3 size={23} />
-            </span>
-            <span>
-              Workforce <small>Deployment System</small>
-            </span>
-          </a>
-          {user && (
-            <div className="account">
-              <span>{user.username}</span>
-              <button onClick={logout} disabled={busy} aria-label="Sign out">
-                <LogOut size={17} />
-              </button>
-            </div>
-          )}
-        </div>
-      </header>
-      <main>
-        {user && modules.length > 0 && (
-          <nav className="module-nav" aria-label="Staff modules">
-            {modules.map((module) => (
-              <a
-                key={module.area}
-                href={module.href}
-                aria-current={
-                  module.area === area ||
-                  (module.area === "users" && administration)
-                    ? "page"
-                    : undefined
-                }
-              >
-                {module.label}
-              </a>
-            ))}
-          </nav>
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {user === undefined ? (
-          <section className="card state">
-            {error ? (
-              <Button onClick={() => location.reload()}>Retry</Button>
-            ) : (
-              "Checking session…"
-            )}
-          </section>
-        ) : user === null ? (
-          <section className="card login">
-            <h1>Staff sign in</h1>
-            <form onSubmit={login}>
-              <label>
-                Username
-                <input
-                  name="username"
-                  autoComplete="username"
-                  required
-                  maxLength={128}
-                />
-              </label>
-              <label>
-                Password
-                <input
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  maxLength={1024}
-                />
-              </label>
-              <Button disabled={busy}>
-                {busy ? "Signing in…" : "Sign in"}
-              </Button>
-            </form>
-          </section>
-        ) : (
-          <Fragment key={user.accountId + ":" + user.grants.join(",")}>
-            {staffPage(user)}
-          </Fragment>
-        )}
-      </main>
-    </>
-  );
+  return <div className="workspace">
+    <a className="skip-link" href="#workspace-content">Skip to content</a>
+    <header className="compact-header">
+      <strong>{pageLabel}</strong>
+      <button ref={menuTrigger} type="button" className="icon-button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen(value => !value)}>
+        {menuOpen ? <X size={21} /> : <Menu size={21} />}
+      </button>
+    </header>
+    <aside id="workspace-navigation" className={"workspace-rail" + (menuOpen ? " is-open" : "")}>
+      <Brand href={home} />
+      <nav aria-label="Staff modules">
+        {modules.map(({ area: key, href, label, icon: Icon }, index) =>
+          <a key={key} ref={index === 0 ? firstDestination : undefined} href={href} aria-current={selected?.area === key ? "page" : undefined}>
+            <Icon size={18} aria-hidden="true" /> {label}
+          </a>)}
+      </nav>
+      <div className="workspace-account">
+        <span className="avatar" aria-hidden="true">{user.username.slice(0, 2).toUpperCase()}</span>
+        <div><strong>{user.username}</strong><button type="button" onClick={logout} disabled={busy}><LogOut size={14} aria-hidden="true" /> Sign out</button></div>
+      </div>
+    </aside>
+    <main id="workspace-content" tabIndex={-1} className="workspace-content">
+      <p className="breadcrumb">Workspace / {pageLabel}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <Fragment key={user.accountId + ":" + user.grants.join(",") + ":" + path}>{staffPage(user)}</Fragment>
+    </main>
+  </div>;
 }

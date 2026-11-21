@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   allGrants,
   grantCatalogue,
@@ -7,8 +7,10 @@ import {
   type RoleGroup,
   type StaffAccount,
 } from "@wdms/shared";
-import { api, message, useResource } from "./api";
+import { api, writeMessage, useResource } from "./api";
 import { Button } from "./components/ui/Button";
+import { Dialog } from "./components/ui/Dialog";
+import { Select } from "./components/ui/Select";
 
 function roleLabel(name: string) {
   return Object.hasOwn(roleTemplateLabels, name)
@@ -42,11 +44,14 @@ function RoleForm({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const submitting = useRef(false);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
     const data = new FormData(event.currentTarget);
     const selected = allGrants.filter((grant) => data.has(grant));
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -62,15 +67,17 @@ function RoleForm({
           });
       onSave(saved);
     } catch (e) {
-      setError(message(e));
+      setError(writeMessage(e));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <form className="card form admin-editor" onSubmit={save}>
-      <h2>{role ? `Edit ${roleLabel(role.name)}` : "Add role group"}</h2>
+    <Dialog title={role ? "Edit role group" : "Add role group"} description={role ? roleLabel(role.name) : undefined}
+      wide pending={busy} onClose={onCancel}>{cancel => <form className="dialog-form" onSubmit={save}>
+      <div className="dialog-body stack">
       {!role && (
         <label className="admin-role-name">
           Role name
@@ -99,18 +106,21 @@ function RoleForm({
           {error}
         </p>
       )}
-      <div className="actions">
-        <Button disabled={busy}>{busy ? "Saving…" : "Save role"}</Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={busy}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
       </div>
-    </form>
+      <div className="dialog-actions">
+        <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button>
+        <Button disabled={busy}>{busy ? "Saving…" : role ? "Save changes" : "Create role group"}</Button>
+      </div>
+    </form>}</Dialog>
+  );
+}
+
+function AdministrationTabs({ page }: { page: "users" | "roles" }) {
+  return (
+    <nav className="module-nav admin-nav" aria-label="Administration">
+      <a href="/users" aria-current={page === "users" ? "page" : undefined}>Staff accounts</a>
+      <a href="/roles" aria-current={page === "roles" ? "page" : undefined}>Role groups</a>
+    </nav>
   );
 }
 
@@ -133,10 +143,11 @@ function Roles({ refreshAccess }: { refreshAccess: () => void }) {
   return (
     <>
       <div className="title-row">
-        <h1>Role groups</h1>
-        {roles.value && editing === undefined && (
+        <h1 tabIndex={-1} data-results-heading>Administration</h1>
+        {roles.value && (
           <Button
-            onClick={() => {
+            onClick={event => {
+              event.currentTarget.focus();
               setNotice("");
               setEditing(null);
             }}
@@ -145,6 +156,7 @@ function Roles({ refreshAccess }: { refreshAccess: () => void }) {
           </Button>
         )}
       </div>
+      <AdministrationTabs page="roles" />
       {notice && (
         <p className="admin-notice" role="status">
           {notice}
@@ -170,8 +182,8 @@ function Roles({ refreshAccess }: { refreshAccess: () => void }) {
         ) : !roles.value.length ? (
           <p className="state">No role groups yet.</p>
         ) : (
-          <div className="scroll">
-            <table>
+          <div>
+            <table className="responsive-records">
               <thead>
                 <tr>
                   <th scope="col">Role</th>
@@ -182,15 +194,15 @@ function Roles({ refreshAccess }: { refreshAccess: () => void }) {
               <tbody>
                 {roles.value.map((role) => (
                   <tr key={role.name}>
-                    <td>{roleLabel(role.name)}</td>
-                    <td>{role.grants.length}</td>
-                    <td>
+                    <td data-label="Role">{roleLabel(role.name)}</td>
+                    <td data-label="Grants">{role.grants.length}</td>
+                    <td data-label="Actions">
                       <Button
                         type="button"
                         variant="secondary"
-                        disabled={editing !== undefined}
                         aria-label={`Edit ${roleLabel(role.name)}`}
-                        onClick={() => {
+                        onClick={event => {
+                          event.currentTarget.focus();
                           setNotice("");
                           setEditing(role);
                         }}
@@ -222,9 +234,11 @@ function AccountForm({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const submitting = useRef(false);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
     const data = new FormData(event.currentTarget);
     const roleName = String(data.get("roleName"));
     const active = data.has("active");
@@ -233,6 +247,7 @@ function AccountForm({
       ...(active !== account?.active && { active }),
     };
     if (account && Object.keys(changes).length === 0) return onCancel();
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -245,16 +260,18 @@ function AccountForm({
           });
       onSave(saved);
     } catch (e) {
-      setError(message(e));
+      setError(writeMessage(e));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <form className="card form admin-editor" onSubmit={save}>
-      <h2>{account ? `Edit ${account.username}` : "Add staff account"}</h2>
-      <div className="grid">
+    <Dialog title={account ? "Edit staff account" : "Add staff account"}
+      description={account?.username ?? "Create a staff login and assign one role group."}
+      pending={busy} onClose={onCancel}>{cancel => <form className="dialog-form" onSubmit={save}>
+      <div className="dialog-body stack">
         {!account && (
           <>
             <label>
@@ -268,9 +285,10 @@ function AccountForm({
               />
             </label>
             <label>
-              Password <small>At least 12 characters</small>
+              Password
               <input
                 name="password"
+                aria-describedby="account-password-help"
                 type="password"
                 autoComplete="new-password"
                 required
@@ -278,12 +296,13 @@ function AccountForm({
                 maxLength={1024}
                 disabled={busy}
               />
+              <small id="account-password-help">Use at least 12 characters.</small>
             </label>
           </>
         )}
         <label>
           Role group
-          <select
+          <Select
             name="roleName"
             required
             defaultValue={account?.roleName ?? ""}
@@ -297,7 +316,7 @@ function AccountForm({
                 {roleLabel(role.name)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {account && (
           <label className="check-control">
@@ -310,24 +329,17 @@ function AccountForm({
             Active account
           </label>
         )}
-      </div>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <div className="actions">
-        <Button disabled={busy}>{busy ? "Saving…" : "Save account"}</Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={busy}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
       </div>
-    </form>
+      <div className="dialog-actions">
+        <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button>
+        <Button disabled={busy}>{busy ? "Saving…" : account ? "Save changes" : "Create account"}</Button>
+      </div>
+    </form>}</Dialog>
   );
 }
 
@@ -336,7 +348,7 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
   const roles = useResource<RoleGroup[]>("/roles");
   const [editing, setEditing] = useState<StaffAccount | null>();
   const [notice, setNotice] = useState("");
-  const canEdit = Boolean(roles.value?.length) && editing === undefined;
+  const canEdit = Boolean(roles.value?.length);
   const error = accounts.error ?? roles.error;
 
   function saved(account: StaffAccount) {
@@ -355,10 +367,11 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
   return (
     <>
       <div className="title-row">
-        <h1>Staff accounts</h1>
-        {accounts.value && canEdit && (
+        <h1 tabIndex={-1} data-results-heading>Administration</h1>
+        {accounts.value && roles.value?.length && (
           <Button
-            onClick={() => {
+            onClick={event => {
+              event.currentTarget.focus();
               setNotice("");
               setEditing(null);
             }}
@@ -367,6 +380,7 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
           </Button>
         )}
       </div>
+      <AdministrationTabs page="users" />
       {notice && (
         <p className="admin-notice" role="status">
           {notice}
@@ -393,8 +407,8 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
         ) : !accounts.value.length ? (
           <p className="state">No staff accounts yet.</p>
         ) : (
-          <div className="scroll">
-            <table>
+          <div>
+            <table className="responsive-records">
               <thead>
                 <tr>
                   <th scope="col">Username</th>
@@ -406,22 +420,23 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
               <tbody>
                 {accounts.value.map((account) => (
                   <tr key={account.id}>
-                    <td>{account.username}</td>
-                    <td>{roleLabel(account.roleName)}</td>
-                    <td>
+                    <td data-label="Username">{account.username}</td>
+                    <td data-label="Role group">{roleLabel(account.roleName)}</td>
+                    <td data-label="Status">
                       <span
                         className={account.active ? "badge active" : "badge"}
                       >
                         {account.active ? "Active" : "Inactive"}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       <Button
                         type="button"
                         variant="secondary"
                         disabled={!canEdit}
                         aria-label={`Edit ${account.username}`}
-                        onClick={() => {
+                        onClick={event => {
+                          event.currentTarget.focus();
                           setNotice("");
                           setEditing(account);
                         }}
@@ -447,21 +462,5 @@ export function Administration({
   page: "users" | "roles";
   refreshAccess: () => void;
 }) {
-  return (
-    <>
-      <nav className="module-nav admin-nav" aria-label="Administration">
-        <a href="/users" aria-current={page === "users" ? "page" : undefined}>
-          Staff accounts
-        </a>
-        <a href="/roles" aria-current={page === "roles" ? "page" : undefined}>
-          Role groups
-        </a>
-      </nav>
-      {page === "users" ? (
-        <Accounts refreshAccess={refreshAccess} />
-      ) : (
-        <Roles refreshAccess={refreshAccess} />
-      )}
-    </>
-  );
+  return page === "users" ? <Accounts refreshAccess={refreshAccess} /> : <Roles refreshAccess={refreshAccess} />;
 }

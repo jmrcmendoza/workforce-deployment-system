@@ -14,6 +14,7 @@ Designs and execution plans live under `documents/superpowers/`. Each pair share
 | Contract expiration monitoring | [Plan](documents/superpowers/plans/2026-11-21-04-contract-expiration-monitoring.md) | [Spec](documents/superpowers/specs/2026-11-21-04-contract-expiration-monitoring-design.md) |
 | Authentication and role management | [Plan](documents/superpowers/plans/2026-11-21-05-authentication-and-role-management.md) | [Spec](documents/superpowers/specs/2026-11-21-05-authentication-and-role-management-design.md) |
 | Dashboard | [Plan](documents/superpowers/plans/2026-11-21-06-dashboard.md) | [Spec](documents/superpowers/specs/2026-11-21-06-dashboard-design.md) |
+| Workspace interface redesign | [Plan](documents/superpowers/plans/2026-11-21-07-workspace-interface-redesign.md) | [Spec](documents/superpowers/specs/2026-11-21-07-workspace-interface-redesign-design.md) |
 
 ## Run the staff registers locally
 

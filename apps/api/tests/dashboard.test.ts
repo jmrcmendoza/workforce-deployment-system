@@ -140,11 +140,17 @@ test("DASH-2 protects names and filters reminder rows independently of office to
     assert.equal((await ceo(path)).status, 403);
   }
   assert.equal((await missingPartner("/reminders?kind=expiring")).status, 403);
+  assert.equal((await missingPartner("/reminders?kind=expiring&includeSummary=1")).status, 403);
 
   const all = await read<ReminderList>(admin, "/reminders?kind=expiring");
   assert.equal(all.checkedAt, totals.checkedAt);
   assert.equal(all.rows.length, totals.expiring);
   assert.equal(all.rows[0].deploymentId, expiring.id);
+  const monitor = await login("monitor", [...reminderReadGrants]);
+  const snapshot = await read<ReminderList>(monitor, "/reminders?kind=expiring&q=no-match&includeSummary=1");
+  assert.deepEqual(snapshot, { ...all, rows: [], summary: { leadDays: 14, expiring: totals.expiring, expired: totals.expired } });
+  assert.equal((await monitor("/settings/reminders")).status, 403);
+  assert.equal((await monitor("/dashboard")).status, 403);
   for (const q of [" aLba ", first.identifier.toUpperCase()]) {
     const query = new URLSearchParams({ kind: "expiring", q, partnerId: primary.id });
     assert.deepEqual(await read<ReminderList>(admin, `/reminders?${query}`), all);
@@ -170,14 +176,18 @@ test("DASH-3 distinguishes first check pending, a successful empty check, and a 
   assert.deepEqual(await read(admin, listPath), {
     kind: "expired", status: "unavailable", checkedAt: null, officeDate: null, rows: [],
   });
+  const summaryPath = listPath + "&includeSummary=1";
+  assert.deepEqual((await read<ReminderList>(admin, summaryPath)).summary, { leadDays: 14, expiring: null, expired: null });
 
   await reconcileReminders(db, clock);
   const current = { ...counts, asOf: "2026-11-21", checkedAt: initialCheck, expiring: 0, expired: 0 };
   assert.deepEqual(await read(admin, "/dashboard"), current);
   const emptyList = { kind: "expired", status: "current", officeDate: current.asOf, checkedAt: initialCheck, rows: [] };
   assert.deepEqual(await read(admin, listPath), emptyList);
+  assert.deepEqual((await read<ReminderList>(admin, summaryPath)).summary, { leadDays: 14, expiring: 0, expired: 0 });
 
   setDate("2026-11-21T16:00:00.000Z");
   assert.deepEqual(await read(admin, "/dashboard"), { ...current, asOf: "2026-11-22" });
   assert.deepEqual(await read(admin, listPath), { ...emptyList, status: "stale" });
+  assert.deepEqual(await read<ReminderList>(admin, summaryPath), { ...emptyList, status: "stale", summary: { leadDays: 14, expiring: 0, expired: 0 } });
 });

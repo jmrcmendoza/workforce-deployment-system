@@ -62,6 +62,7 @@ export interface ReminderSnapshot {
 export interface ReminderList extends ReminderSnapshot {
   kind: ReminderKind;
   rows: ReminderRow[];
+  summary?: ReminderSettings & { expiring: number | null; expired: number | null };
 }
 export interface Employee {
   id: string;

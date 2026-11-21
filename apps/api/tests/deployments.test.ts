@@ -44,6 +44,7 @@ test("DEP-2 / DEP-3 concurrent bookings, extensions, completion, histories and g
   const input = { employeeId: employee.id, partnerId: partners[0].id, start: date(-10), end: date(5) };
   const responses = await Promise.all([hr("/deployments", "POST", input), hr("/deployments", "POST", { ...input, partnerId: partners[1].id })]);
   assert.deepEqual(responses.map(r => r.status).sort(), [201, 409]);
+  assert.equal((await responses.find(r => r.status === 409)!.json()).code, "deployment_overlap");
   assert.equal(await db.deployment.count({ where: { employeeId: employee.id } }), 1);
   const created = await responses.find(r => r.status === 201)!.json();
   const future = await hr("/deployments", "POST", { ...input, start: date(6), end: date(10) });
@@ -62,5 +63,15 @@ test("DEP-2 / DEP-3 concurrent bookings, extensions, completion, histories and g
   const b = partnerHistory.find((r: {id: string}) => r.id === created.id);
   for (const key of ["start", "end", "completedOn", "status"]) assert.equal(a[key], b[key]);
   assert.equal(a.end, date(5)); assert.equal(a.completedOn, date(-1));
+  async function filtered(filters: URLSearchParams) {
+    const response = await hr("/deployments?" + filters);
+    assert.equal(response.status, 200);
+    return (await response.json()).map((row: { id: string }) => row.id);
+  }
+  const occupied = new URLSearchParams({ employeeId: employee.id, status: "Completed", from: date(-1), to: date(-1) });
+  assert.deepEqual(await filtered(occupied), [created.id]);
+  occupied.set("from", date(0));
+  occupied.set("to", date(5));
+  assert.deepEqual(await filtered(occupied), []);
   assert.equal((await hr("/deployments/" + created.id, "PATCH", { notes: "changed" })).status, 409);
 });

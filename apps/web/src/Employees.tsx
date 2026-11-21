@@ -1,13 +1,10 @@
-import { useContext, useState, type FormEvent } from "react";
+import { useContext, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
-  ChevronRight,
   ClipboardList,
   Pencil,
   Plus,
-  Search,
-  UsersRound,
 } from "lucide-react";
 import {
   statuses,
@@ -16,17 +13,23 @@ import {
   type EmployeeStatus,
   type SessionUser,
 } from "@wdms/shared";
-import { api, message, useResource } from "./api";
+import { api, ApiError, writeMessage, useResource } from "./api";
 import { Button, buttonClass } from "./components/ui/Button";
 import { EmployeeDraftContext } from "./employeeDraft";
+import { Dialog } from "./components/ui/Dialog";
+import { Select } from "./components/ui/Select";
+import { RegisterFilters, useRegister } from "./components/ui/RegisterFilters";
+import { listAddress, rememberList } from "./listReturn";
+import { registerRules } from "./listFilters";
+import { formatDay } from "./officeDates";
 
 const root = "/employees";
 const profile = (id: string) => root + "/" + id;
-const back = (
-  <a className="back" href={root}>
-    <ArrowLeft size={16} /> Employee register
-  </a>
-);
+const registerAddress = () => listAddress(root, location.search, registerRules);
+const registerSuffix = () => registerAddress().slice(root.length);
+function RegisterBack() {
+  return <a className="back" href={registerAddress()}><ArrowLeft size={16} aria-hidden="true" /> Back to employees</a>;
+}
 function Badge({ status }: { status: string }) {
   return <span className={"badge " + status.toLowerCase()}>{status}</span>;
 }
@@ -37,141 +40,49 @@ function Notice({ text }: { text: string }) {
     </p>
   );
 }
-function Register({ user }: { user: SessionUser }) {
-  const initial = new URLSearchParams(location.search);
-  const [query, setQuery] = useState(initial.get("q") ?? "");
-  const [status, setStatus] = useState(initial.get("status") ?? "");
-  const params = new URLSearchParams();
-  if (query) params.set("q", query);
-  if (status) params.set("status", status);
-  const result = useResource<Employee[]>(root + "?" + params);
-  function filter(q: string, selection: string) {
-    setQuery(q);
-    setStatus(selection);
-    const address = new URL(location.href);
-    for (const [key, value] of [
-      ["q", q],
-      ["status", selection],
-    ]) {
-      if (value) address.searchParams.set(key, value);
-      else address.searchParams.delete(key);
-    }
-    history.replaceState(null, "", address);
-  }
-  return (
-    <>
-      <div className="heading">
-        <div className="title-row">
-          <h1>Employee register</h1>
-          {user.grants.includes("employee.create") && (
-            <a className={buttonClass()} href={root + "/new"}>
-              <Plus size={17} /> Add employee
-            </a>
-          )}
-        </div>
-      </div>
-      <section className="card">
-        <div className="toolbar">
-          <div className="search">
-            <Search size={17} />
-            <input
-              aria-label="Search by name or identifier"
-              type="search"
-              placeholder="Search by name or identifier"
-              maxLength={200}
-              value={query}
-              onChange={(e) => filter(e.target.value, status)}
-            />
-          </div>
-          <select
-            aria-label="Filter by employment status"
-            value={status}
-            onChange={(e) => filter(query, e.target.value)}
-          >
-            <option value="">All statuses</option>
-            {statuses.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </div>
-        {result.error ? (
-          <Notice text={result.error} />
-        ) : !result.value ? (
-          <p role="status" className="state">
-            Loading employees…
-          </p>
-        ) : !result.value.length ? (
-          <div className="state">
-            <UsersRound />
-            <h2>
-              {query || status ? "No matching employees" : "No employees yet"}
-            </h2>
-            {(query || status) && (
-              <Button variant="secondary" onClick={() => filter("", "")}>
-                Clear filters
-              </Button>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Employee</th>
-                    <th>Identifier</th>
-                    <th>Email</th>
-                    <th>Status</th>
-                    <th aria-label="Profile" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.value.map((row) => (
-                    <tr key={row.id}>
-                      <td>
-                        <a className="person" href={profile(row.id)}>
-                          {row.name}
-                        </a>
-                      </td>
-                      <td className="code">{row.identifier}</td>
-                      <td>{row.email ?? "—"}</td>
-                      <td>
-                        <Badge status={row.status} />
-                      </td>
-                      <td>
-                        <a
-                          className="open"
-                          aria-label={"Open " + row.name}
-                          href={profile(row.id)}
-                        >
-                          <ChevronRight size={17} />
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <footer>
-              {result.value.length}{" "}
-              {result.value.length === 1 ? "employee" : "employees"}
-            </footer>
-          </>
-        )}
-      </section>
-    </>
-  );
+function Register({ user, restoreEditor }: { user: SessionUser; restoreEditor: boolean }) {
+  const { draft, remember } = useContext(EmployeeDraftContext)!;
+  const [editing, setEditing] = useState(restoreEditor && draft?.action === "create");
+  const [receipt, setReceipt] = useState<Employee>();
+  const [revision, setRevision] = useState(0);
+  const { filters, list, address, suffix } = useRegister<Employee>(root, user, revision);
+  return <>
+    <div className="title-row">
+      <h1 tabIndex={-1} data-results-heading>Employee register</h1>
+      {user.grants.includes("employee.create") && <Button onClick={event => { event.currentTarget.focus(); setEditing(true); }}><Plus size={17} aria-hidden="true" /> Add employee</Button>}
+    </div>
+    {receipt && <p className="receipt" role="status">Employee registered. <a className="person" href={profile(receipt.id) + suffix}>View employee</a></p>}
+    <RegisterFilters filters={filters} list={list} label="employee" searchLabel="Search name or identifier" />
+    {!!list.value?.length && <div className="card"><table className="responsive-records">
+      <thead><tr><th scope="col">Employee</th><th scope="col">Identifier</th><th scope="col">Email</th><th scope="col">Status</th></tr></thead>
+      <tbody>{list.value.map(row => <tr key={row.id}>
+        <td data-label="Employee"><a className="person" data-record-id={row.id} href={profile(row.id) + suffix}
+          onClick={() => rememberList(user.accountId, root, address, row.id)}>{row.name}</a></td>
+        <td data-label="Identifier" className="code">{row.identifier}</td><td data-label="Email">{row.email ?? "—"}</td>
+        <td data-label="Status"><Badge status={row.status} /></td>
+      </tr>)}</tbody>
+    </table></div>}
+    {editing && <EmployeeForm user={user} onClose={() => { setEditing(false); remember(undefined); }} onSave={saved => {
+      setEditing(false); setReceipt(saved); setRevision(value => value + 1);
+    }} />}
+  </>;
 }
 
-function EmployeeForm({ row, user }: { row?: Employee; user: SessionUser }) {
+function EmployeeForm({ row, user, onClose, onSave }: {
+  row?: Employee; user: SessionUser; onClose?: () => void; onSave?: (employee: Employee) => void;
+}) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState<Employee>();
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const submitting = useRef(false);
   const { draft, remember } = useContext(EmployeeDraftContext)!;
   const action = row ? "edit" : "create";
   const restored = draft?.action === action && draft.employeeId === row?.id ? draft.fields : undefined;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
+    const form = event.currentTarget;
     const fields: Record<string, string> = {};
     for (const [key, value] of new FormData(event.currentTarget)) {
       if (typeof value === "string") fields[key] = value;
@@ -182,13 +93,16 @@ function EmployeeForm({ row, user }: { row?: Employee; user: SessionUser }) {
         if (fields[key] === (row[key] ?? "")) delete fields[key];
       }
       if (!Object.keys(fields).length) {
-        location.assign(profile(row.id));
+        if (onClose) onClose();
+        else location.assign(profile(row.id) + registerSuffix());
         return;
       }
     }
     remember({ accountId: user.accountId, employeeId: row?.id, action, fields });
+    submitting.current = true;
     setSaving(true);
     setError("");
+    setFieldErrors({});
     try {
       const saved = await api<Employee>(
         row ? profile(row.id) : root,
@@ -196,11 +110,17 @@ function EmployeeForm({ row, user }: { row?: Employee; user: SessionUser }) {
         fields,
       );
       remember(undefined);
-      if (user.grants.includes("employee.view"))
-        location.assign(profile(saved.id));
+      if (onSave) onSave(saved);
+      else if (user.grants.includes("employee.view")) location.assign(profile(saved.id) + registerSuffix());
       else setCreated(saved);
     } catch (e) {
-      setError(message(e));
+      if (e instanceof ApiError && e.fieldErrors && Object.keys(e.fieldErrors).length) {
+        setFieldErrors(e.fieldErrors);
+        const invalid = form.elements.namedItem(Object.keys(e.fieldErrors)[0]);
+        if (invalid instanceof HTMLElement) requestAnimationFrame(() => invalid.focus());
+      } else setError(writeMessage(e));
+    } finally {
+      submitting.current = false;
       setSaving(false);
     }
   }
@@ -216,75 +136,32 @@ function EmployeeForm({ row, user }: { row?: Employee; user: SessionUser }) {
         </a>
       </section>
     );
-  return (
-    <>
-      {user.grants.includes("employee.view") && back}
-      <h1>{row ? "Edit employee" : "Add employee"}</h1>
-      <form className="card form" onSubmit={submit}>
-        <h2>Employee details</h2>
-        <div className="grid">
-          <label>
-            Employee identifier
-            <input
-              name="identifier"
-              defaultValue={restored?.identifier ?? row?.identifier}
-              required
-              maxLength={64}
-            />
-          </label>
-          <label>
-            Full name
-            <input
-              name="name"
-              defaultValue={restored?.name ?? row?.name}
-              required
-              maxLength={200}
-            />
-          </label>
-          <label>
-            Email <small>Optional</small>
-            <input
-              name="email"
-              type="email"
-              defaultValue={restored?.email ?? row?.email ?? ""}
-              maxLength={254}
-            />
-          </label>
-          <label>
-            Phone <small>Optional</small>
-            <input
-              name="phone"
-              type="tel"
-              defaultValue={restored?.phone ?? row?.phone ?? ""}
-              maxLength={40}
-            />
-          </label>
-          {!row && user.grants.includes("employee.manage") && (
-            <label>
-              Employment status
-              <select name="status" defaultValue={restored?.status ?? "Active"}>
-                {statuses.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-        {error && <Notice text={error} />}
-        <div className="actions">
-          <Button disabled={saving}>
-            {saving ? "Saving…" : "Save employee"}
-          </Button>
-          <a
-            className={buttonClass({ variant: "secondary" })}
-            href={row ? profile(row.id) : root}
-          >
-            Cancel
-          </a>
-        </div>
-      </form>
-    </>
-  );
+  const title = row ? "Edit employee" : "Add employee";
+  const inputError = (name: string) => ({ "aria-invalid": Boolean(fieldErrors[name]), "aria-describedby": fieldErrors[name] ? "employee-error-" + name : undefined });
+  const problem = (name: string) => fieldErrors[name] && <p id={"employee-error-" + name} className="field-error" role="alert">{fieldErrors[name]}</p>;
+  const form = (cancel?: () => void) => <form className={cancel ? "dialog-form" : "card form"} onSubmit={submit}>
+    <div className={cancel ? "dialog-body stack" : "stack"}>
+      <div className="grid">
+        <div><label>Employee identifier<input name="identifier" defaultValue={restored?.identifier ?? row?.identifier} required maxLength={64} {...inputError("identifier")} /></label>{problem("identifier")}</div>
+        <div><label>Full name<input name="name" defaultValue={restored?.name ?? row?.name} required maxLength={200} {...inputError("name")} /></label>{problem("name")}</div>
+        <div><label>Email <small>(optional)</small><input name="email" type="email" defaultValue={restored?.email ?? row?.email ?? ""} maxLength={254} {...inputError("email")} /></label>{problem("email")}</div>
+        <div><label>Phone <small>(optional)</small><input name="phone" type="tel" defaultValue={restored?.phone ?? row?.phone ?? ""} maxLength={40} {...inputError("phone")} /></label>{problem("phone")}</div>
+        {!row && (user.grants.includes("employee.manage") ? <label>Employment status
+          <Select name="status" defaultValue={restored?.status ?? "Active"}>{statuses.map(status => <option key={status}>{status}</option>)}</Select>
+        </label> : <p className="muted">Initial status · Active</p>)}
+      </div>
+      {error && <Notice text={error} />}
+    </div>
+    <div className={cancel ? "dialog-actions" : "actions"}>
+      {cancel ? <Button type="button" variant="secondary" disabled={saving} onClick={cancel}>Cancel</Button> :
+        user.grants.includes("employee.view") && <a className={buttonClass({ variant: "secondary" })} href={row ? profile(row.id) + registerSuffix() : registerAddress()}>Cancel</a>}
+      <Button disabled={saving}>{saving ? "Saving…" : row ? "Save changes" : "Add employee"}</Button>
+    </div>
+  </form>;
+  return onClose ? <Dialog title={title} pending={saving} onClose={onClose}>{form}</Dialog> : <>
+    {user.grants.includes("employee.view") && <RegisterBack />}
+    <h1>{title}</h1>{form()}
+  </>;
 }
 function History({ id }: { id: string }) {
   const { value, error } = useResource<Assignment[]>(
@@ -306,24 +183,24 @@ function History({ id }: { id: string }) {
     );
   return (
     <div className="scroll">
-      <table>
+      <table className="responsive-records">
         <thead>
           <tr>
-            <th>Business partner</th>
-            <th>Start date</th>
-            <th>Planned end</th>
-            <th>Final occupied day</th>
-            <th>Status</th>
+            <th scope="col">Business partner</th>
+            <th scope="col">Start date</th>
+            <th scope="col">Planned end</th>
+            <th scope="col">Final occupied day</th>
+            <th scope="col">Status</th>
           </tr>
         </thead>
         <tbody>
           {value.map((row) => (
             <tr key={row.id}>
-              <td>{row.partner}</td>
-              <td>{row.start}</td>
-              <td>{row.end}</td>
-              <td>{row.completedOn ?? "—"}</td>
-              <td>
+              <td data-label="Business partner">{row.partner}</td>
+              <td data-label="Start date"><time dateTime={row.start}>{formatDay(row.start)}</time></td>
+              <td data-label="Planned end"><time dateTime={row.end}>{formatDay(row.end)}</time></td>
+              <td data-label="Final occupied day">{row.completedOn ? <time dateTime={row.completedOn}>{formatDay(row.completedOn)}</time> : "—"}</td>
+              <td data-label="Status">
                 <Badge status={row.status} />
               </td>
             </tr>
@@ -333,10 +210,13 @@ function History({ id }: { id: string }) {
     </div>
   );
 }
-function Details({ row, user }: { row: Employee; user: SessionUser }) {
+function Details({ row, user, restoreEditor }: { row: Employee; user: SessionUser; restoreEditor: boolean }) {
   const [employee, setEmployee] = useState(row);
   const [tab, setTab] = useState<"details" | "history">("details");
   const { draft, remember } = useContext(EmployeeDraftContext)!;
+  const [editing, setEditing] = useState(restoreEditor && draft?.action === "edit" && draft.employeeId === row.id);
+  const [receipt, setReceipt] = useState("");
+  const statusSubmitting = useRef(false);
   const selection = draft?.action === "status" && draft.employeeId === row.id ? draft.fields.status : undefined;
   const [status, setStatus] = useState<EmployeeStatus>(
     selection === "Active" || selection === "Inactive" ? selection : row.status,
@@ -345,6 +225,8 @@ function Details({ row, user }: { row: Employee; user: SessionUser }) {
   const [error, setError] = useState("");
   async function changeStatus(event: FormEvent) {
     event.preventDefault();
+    if (statusSubmitting.current) return;
+    statusSubmitting.current = true;
     remember({ accountId: user.accountId, employeeId: row.id, action: "status", fields: { status } });
     setSaving(true);
     setError("");
@@ -354,31 +236,33 @@ function Details({ row, user }: { row: Employee; user: SessionUser }) {
       );
       remember(undefined);
     } catch (e) {
-      setError(message(e));
+      setError(writeMessage(e));
     } finally {
+      statusSubmitting.current = false;
       setSaving(false);
     }
   }
   return (
     <>
-      {back}
+      <RegisterBack />
       <div className="title-row">
         <div>
-          <h1>{employee.name}</h1>
+          <h1 tabIndex={-1}>{employee.name}</h1>
           <div className="subtitle">
             <span className="code">{employee.identifier}</span>
             <Badge status={employee.status} />
           </div>
         </div>
         {user.grants.includes("employee.edit") && (
-          <a
-            className={buttonClass({ variant: "secondary" })}
-            href={profile(row.id) + "/edit"}
-          >
-            <Pencil size={15} /> Edit employee
-          </a>
+          <Button variant="secondary" onClick={event => { event.currentTarget.focus(); setReceipt(""); setEditing(true); }}>
+            <Pencil size={15} aria-hidden="true" /> Edit employee
+          </Button>
         )}
       </div>
+      {receipt && <p className="receipt" role="status">{receipt}</p>}
+      {editing && <EmployeeForm row={employee} user={user} onClose={() => { setEditing(false); remember(undefined); }} onSave={saved => {
+        setEmployee(saved); setStatus(saved.status); setEditing(false); setReceipt("Employee updated.");
+      }} />}
       <section className="card">
         <div className="tabs">
           <button
@@ -422,7 +306,7 @@ function Details({ row, user }: { row: Employee; user: SessionUser }) {
               <form className="status-form" onSubmit={changeStatus}>
                 <label>
                   Employment status
-                  <select
+                  <Select
                     value={status}
                     onChange={(e) =>
                       setStatus(e.target.value as EmployeeStatus)
@@ -431,7 +315,7 @@ function Details({ row, user }: { row: Employee; user: SessionUser }) {
                     {statuses.map((s) => (
                       <option key={s}>{s}</option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <Button disabled={saving || status === employee.status}>
                   {saving ? "Saving…" : "Save status"}
@@ -449,16 +333,18 @@ function RecordPage({
   id,
   edit,
   user,
+  restoreEditor,
 }: {
   id: string;
   edit: boolean;
   user: SessionUser;
+  restoreEditor: boolean;
 }) {
   const { value, error } = useResource<Employee>(profile(id));
   if (error)
     return (
       <>
-        {back}
+        <RegisterBack />
         <Notice text={error} />
       </>
     );
@@ -471,11 +357,11 @@ function RecordPage({
   return edit ? (
     <EmployeeForm row={value} user={user} />
   ) : (
-    <Details row={value} user={user} />
+    <Details row={value} user={user} restoreEditor={restoreEditor} />
   );
 }
-export function Employees({ user }: { user: SessionUser }) {
-  const path = location.pathname.replace(/\/$/, "") || root;
+export function Employees({ user, path: route, restoreEditor }: { user: SessionUser; path: string; restoreEditor: boolean }) {
+  const path = route.replace(/\/$/, "") || root;
   const record = /^\/employees\/([\da-f-]+)(\/edit)?$/i.exec(path);
   const create =
     path === root + "/new" ||
@@ -491,14 +377,14 @@ export function Employees({ user }: { user: SessionUser }) {
       <>
         <h1>Access denied</h1>
         <Notice text="Your account does not have access to this page." />
-        {user.grants.includes("employee.view") && back}
+        {user.grants.includes("employee.view") && <RegisterBack />}
       </>
     );
   }
   if (create) return <EmployeeForm user={user} />;
-  if (path === root) return <Register user={user} />;
+  if (path === root) return <Register user={user} restoreEditor={restoreEditor} />;
   if (record)
-    return <RecordPage user={user} id={record[1]} edit={Boolean(record[2])} />;
+    return <RecordPage user={user} id={record[1]} edit={Boolean(record[2])} restoreEditor={restoreEditor} />;
   return (
     <>
       <h1>Page not found</h1>

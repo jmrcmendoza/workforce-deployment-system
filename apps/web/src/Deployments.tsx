@@ -1,80 +1,401 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { deploymentLinkGrants, deploymentStatuses, type Deployment, type Employee, type Partner, type SessionUser } from "@wdms/shared";
-import { api, message } from "./api";
+import { api, ApiError, useList, useResource, writeMessage } from "./api";
+import { deploymentRules, filterParams, useFilters } from "./listFilters";
+import { listAddress, rememberList, useListReturn } from "./listReturn";
+import { formatDay, officeDay, parseDateInput, previousDay } from "./officeDates";
 import { Button } from "./components/ui/Button";
+import { Dialog } from "./components/ui/Dialog";
+import { EmployeePicker } from "./components/ui/EmployeePicker";
+import { FilterChips, ListFeedback } from "./components/ui/ListFeedback";
+import { RowActions } from "./components/ui/RowActions";
+import { Select } from "./components/ui/Select";
+import { DateField } from "./components/ui/DateField";
 
-export function Deployments({ user }: { user: SessionUser }) {
-  const [rows, setRows] = useState<Deployment[]>([]);
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [partners, setPartners] = useState<Partner[]>([]);
+const root = "/deployments";
+const links = (user: SessionUser) => deploymentLinkGrants.every(grant => user.grants.includes(grant));
+const canRead = (user: SessionUser) => links(user) && user.grants.includes("deployment.view");
+type Mutation = { kind: "book" } | { kind: "edit" | "complete"; row: Deployment };
+
+function finalLimit(row: Deployment) {
+  const yesterday = previousDay(officeDay());
+  return row.end < yesterday ? row.end : yesterday;
+}
+
+function rowActions(row: Deployment, user: SessionUser, open: (mutation: Mutation) => void) {
+  if (row.completedOn) return [];
+  const actions = [];
+  if (user.grants.includes("deployment.edit")) actions.push({ label: "Edit / extend", select: () => open({ kind: "edit", row }) });
+  if (user.grants.includes("deployment.manage") && row.start <= finalLimit(row)) {
+    actions.push({ label: "Complete deployment", select: () => open({ kind: "complete", row }) });
+  }
+  return actions;
+}
+
+function Day({ value }: { value: string | null }) {
+  return value ? <time dateTime={value}>{formatDay(value)}</time> : <>—</>;
+}
+
+function Badge({ value }: { value: Deployment["status"] }) {
+  return <span className={"badge " + value.toLowerCase()}>{value}</span>;
+}
+
+function StatusSelect({ name, value, onChange, toolbar }: {
+  name?: string; value: string; onChange: (value: string) => void; toolbar?: boolean;
+}) {
+  return <Select className={toolbar ? "toolbar-select deployment-quick-filter" : undefined} name={name} aria-label="Status" value={value} onChange={e => onChange(e.target.value)}>
+    <option value="">{toolbar ? "Status" : "All statuses"}</option>
+    {deploymentStatuses.map(status => <option key={status}>{status}</option>)}
+  </Select>;
+}
+
+function PartnerSelect({ name, value, partners, onChange, required, toolbar, errorId }: {
+  name?: string; value: string; partners: Partner[]; onChange: (value: string) => void; required?: boolean;
+  toolbar?: boolean; errorId?: string;
+}) {
+  const emptyLabel = toolbar ? "Business partner" : required ? "Select a business partner" : "All business partners";
+  return <Select className={toolbar ? "toolbar-select toolbar-select-partner deployment-quick-filter" : undefined}
+    name={name} aria-label="Business partner" aria-invalid={Boolean(errorId) || undefined} aria-describedby={errorId}
+    value={value} required={required} onChange={e => onChange(e.target.value)}>
+    <option value="">{emptyLabel}</option>
+    {value && !partners.some(partner => partner.id === value) && <option value={value}>Selected partner unavailable</option>}
+    {partners.map(partner => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
+  </Select>;
+}
+
+function MoreFilters({ values, partners, onClose, onApply }: {
+  values: Record<string, string>; partners: Partner[]; onClose: () => void; onApply: (values: Record<string, string>) => void;
+}) {
+  const [draft, setDraft] = useState<Record<string, string>>(() => ({
+    ...values,
+    from: values.from ? formatDay(values.from) : "",
+    to: values.to ? formatDay(values.to) : "",
+  }));
+  const [error, setError] = useState<{ field: "from" | "to"; text: string }>();
+  function set(key: string, value: string) {
+    setDraft(previous => ({ ...previous, [key]: value }));
+    setError(undefined);
+  }
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const from = parseDateInput(draft.from);
+    const to = parseDateInput(draft.to);
+    const field = draft.from.trim() && !from ? "from" : draft.to.trim() && !to ? "to" : undefined;
+    if (field) {
+      setError({ field, text: "Enter a valid date as DD MMM YYYY or YYYY-MM-DD." });
+      event.currentTarget.querySelector<HTMLInputElement>(`[name=${field}]`)?.focus();
+      return;
+    }
+    if (from && to && from > to) {
+      setError({ field: "to", text: "Through must be on or after From." });
+      event.currentTarget.querySelector<HTMLInputElement>("[name=to]")?.focus();
+      return;
+    }
+    onApply({ ...draft, from: from ?? "", to: to ?? "" });
+  }
+  return <Dialog title="More filters" dirty={false} onClose={onClose}>{cancel =>
+    <form onSubmit={apply} className="dialog-form">
+      <div className="dialog-body stack">
+        <label>Business partner<PartnerSelect name="partnerId" value={draft.partnerId ?? ""} partners={partners} onChange={value => set("partnerId", value)} /></label>
+        <label>Status<StatusSelect name="status" value={draft.status ?? ""} onChange={value => set("status", value)} /></label>
+        <fieldset className="stack"><legend>Placement overlaps</legend>
+          <div className="grid">
+            <DateField name="from" label="From" value={draft.from} onChange={value => set("from", value)}
+              errorId={error?.field === "from" ? "filter-range-error" : undefined} />
+            <DateField name="to" label="Through" value={draft.to} onChange={value => set("to", value)}
+              min={parseDateInput(draft.from)} errorId={error?.field === "to" ? "filter-range-error" : undefined} />
+          </div>
+          {error && <p className="field-error" id="filter-range-error" role="alert">{error.text}</p>}
+        </fieldset>
+      </div>
+      <div className="dialog-actions"><Button type="button" variant="secondary" onClick={cancel}>Cancel</Button><Button>Apply filters</Button></div>
+    </form>}
+  </Dialog>;
+}
+
+function DeploymentForm({ mutation, onClose, onSave }: {
+  mutation: Mutation; onClose: () => void; onSave: (row: Deployment) => void;
+}) {
+  const row = mutation.kind === "book" ? undefined : mutation.row;
+  const complete = mutation.kind === "complete";
+  const range = row && complete ? finalLimit(row) : undefined;
+  const [employee, setEmployee] = useState<Employee>();
+  const [partner, setPartner] = useState("");
+  const [dates, setDates] = useState(() => ({
+    start: row ? formatDay(row.start) : "",
+    end: row ? formatDay(row.end) : "",
+    completedOn: "",
+  }));
+  const partners = useList<Partner[]>(row ? null : "/partners?status=Active");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState("");
-  const [editing, setEditing] = useState<Deployment | null>(null);
-  const [draft, setDraft] = useState({ employeeId: "", partnerId: "", start: "", end: "", notes: "" });
-  const [completing, setCompleting] = useState<Deployment | null>(null);
-  const [completedOn, setCompletedOn] = useState("");
-  const canReadLinks = deploymentLinkGrants.every(grant => user.grants.includes(grant));
-  const canRead = canReadLinks && user.grants.includes("deployment.view");
-  const canBook = canReadLinks && user.grants.includes("deployment.create");
-  const canEdit = canRead && user.grants.includes("deployment.edit");
-  const canComplete = canRead && user.grants.includes("deployment.manage");
-  async function reload() {
-    setRows(await api<Deployment[]>("/deployments"));
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState(false);
+  const submitting = useRef(false);
+
+  function changeDate(field: keyof typeof dates, value: string) {
+    setDates(previous => ({ ...previous, [field]: value }));
+    setFields(previous => previous[field] ? { ...previous, [field]: "" } : previous);
   }
-  useEffect(() => {
-    const controller = new AbortController();
-    const get = <T,>(path: string, allowed: boolean) => allowed ? api<T[]>(path, "GET", undefined, controller.signal) : Promise.resolve([]);
-    Promise.all([
-      get<Deployment>("/deployments", canRead),
-      get<Employee>("/employees?status=Active", canBook || canEdit),
-      get<Partner>("/partners?status=Active", canBook || canEdit),
-    ]).then(([r, e, p]) => { if (!controller.signal.aborted) { setRows(r); setEmployees(e); setPartners(p); } })
-      .catch(e => { if (!controller.signal.aborted) setError(message(e)); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [canRead, canBook, canEdit]);
-  async function save(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+
+  function focus(form: HTMLFormElement, field: string) {
+    const input = field === "employeeId" ? form.querySelector("[role=combobox]") : form.elements.namedItem(field);
+    if (input instanceof HTMLElement) input.focus();
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current) return;
+    const form = event.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    setError("");
+    setFields({});
+    let validation: Record<string, string> = {};
+    const dateError = "Enter a valid date as DD MMM YYYY or YYYY-MM-DD.";
+    if (!row && !employee) validation = { employeeId: "Choose an active employee." };
+    else if (complete && row && range) {
+      const day = parseDateInput(dates.completedOn);
+      if (!day) validation = { completedOn: dateError };
+      else if (day < row.start || day > range) {
+        validation = { completedOn: `Choose ${formatDay(row.start)} through ${formatDay(range)}.` };
+      } else data.completedOn = day;
+    } else {
+      const start = parseDateInput(dates.start);
+      const end = parseDateInput(dates.end);
+      if (!start) validation = { start: dateError };
+      else if (!end) validation = { end: dateError };
+      else if (end < start) validation = { end: "Choose " + formatDay(start) + " or later." };
+      else Object.assign(data, { start, end });
+    }
+    if (Object.keys(validation).length) {
+      setFields(validation);
+      focus(form, Object.keys(validation)[0]);
+      return;
+    }
+    submitting.current = true;
+    setPending(true);
     try {
-      await api(editing ? "/deployments/" + editing.id : "/deployments", editing ? "PATCH" : "POST",
-        editing ? { start: draft.start, end: draft.end, notes: draft.notes } : draft);
-      if (canRead) await reload();
-      setEditing(null); setDraft({ employeeId: "", partnerId: "", start: "", end: "", notes: "" });
-      setNotice("Deployment saved.");
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
+      const saved = await api<Deployment>(
+        row ? root + "/" + row.id + (complete ? "/complete" : "") : root,
+        row && !complete ? "PATCH" : "POST",
+        data,
+      );
+      onSave(saved);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "deployment_overlap") validation = { end: e.message };
+      else if (e instanceof ApiError && e.status === 400 && complete) validation = { completedOn: e.fieldErrors?.completedOn ?? e.message };
+      else if (e instanceof ApiError && e.fieldErrors && Object.keys(e.fieldErrors).length) validation = e.fieldErrors;
+      if (Object.keys(validation).length) {
+        setFields(validation);
+        requestAnimationFrame(() => focus(form, Object.keys(validation)[0]));
+      } else setError(writeMessage(e));
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
   }
-  async function complete(event: FormEvent) {
-    event.preventDefault(); if (!completing) return;
-    setBusy(true); setError("");
-    try { await api("/deployments/" + completing.id + "/complete", "POST", { completedOn }); await reload(); setCompleting(null); }
-    catch (e) { setError(message(e)); } finally { setBusy(false); }
+
+  const title = complete ? "Complete deployment" : row ? "Edit deployment" : "Book deployment";
+  const action = complete ? "Record completion" : row ? "Save changes" : title;
+  const description = row ? row.employee + " · " + row.partner : "Select an active employee and business partner.";
+  const invalid = (field: string) => ({ "aria-invalid": Boolean(fields[field]), "aria-describedby": fields[field] ? field + "-error" : undefined });
+  const problem = (field: string) => fields[field] && <p id={field + "-error"} className="field-error" role="alert">{fields[field]}</p>;
+  const dateDescription = (field: string) => fields[field] ? field + "-error" : undefined;
+
+  return <Dialog title={title} description={description} pending={pending} onClose={onClose}>{cancel =>
+    <form className="dialog-form" onSubmit={submit} onChange={event => {
+      const name = event.target instanceof HTMLElement ? event.target.getAttribute("name") ?? "" : "";
+      if (fields[name]) setFields(previous => ({ ...previous, [name]: "" }));
+    }}>
+      <div className="dialog-body stack">
+        {!row && <>
+          <div><EmployeePicker label="Employee" activeOnly value={employee} invalid={Boolean(fields.employeeId)}
+            errorId={fields.employeeId ? "employeeId-error" : undefined}
+            onSelect={choice => { setEmployee(choice); setFields(previous => ({ ...previous, employeeId: "" })); }} />
+            {problem("employeeId")}
+          </div>
+          <div><label>Business partner<PartnerSelect name="partnerId" value={partner} partners={partners.value ?? []} onChange={setPartner}
+            required errorId={fields.partnerId ? "partnerId-error" : undefined} /></label>
+            {partners.updating && <p role="status">Loading business partners…</p>}
+            {partners.error && <div role="alert"><p>{partners.error}</p><Button type="button" variant="secondary" onClick={partners.retry}>Retry</Button></div>}
+            {problem("partnerId")}
+          </div>
+        </>}
+        {complete && row && range ? <>
+          <DateField name="completedOn" label="Final occupied day" value={dates.completedOn} onChange={value => changeDate("completedOn", value)}
+            required min={row.start} max={range} errorId={dateDescription("completedOn")} />
+          {problem("completedOn")}
+          <p className="muted">Choose {formatDay(row.start)} through {formatDay(range)}. The planned end stays in the record.</p>
+        </> : <>
+          <div className="grid">
+            <div><DateField name="start" label="Start date" value={dates.start} onChange={value => changeDate("start", value)}
+              required errorId={dateDescription("start")} />{problem("start")}</div>
+            <div><DateField name="end" label="Planned end" value={dates.end} onChange={value => changeDate("end", value)}
+              required min={parseDateInput(dates.start)} errorId={dateDescription("end")} />{problem("end")}</div>
+          </div>
+          <label>Notes <small>(optional)</small><textarea name="notes" rows={3} maxLength={4000} defaultValue={row?.notes ?? ""} {...invalid("notes")} /></label>
+          {problem("notes")}
+          <p className="muted">Dates include the first and last occupied day.</p>
+        </>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </div>
+      <div className="dialog-actions"><Button type="button" variant="secondary" onClick={cancel} disabled={pending}>Cancel</Button><Button disabled={pending}>{pending ? "Saving…" : action}</Button></div>
+    </form>}
+  </Dialog>;
+}
+
+function DeploymentList({ user }: { user: SessionUser }) {
+  const filters = useFilters(deploymentRules);
+  const values = filters.values;
+  const params = filterParams(deploymentRules, values);
+  const address = listAddress(root, params.toString(), deploymentRules);
+  const read = canRead(user);
+  const book = links(user) && user.grants.includes("deployment.create");
+  const [revision, setRevision] = useState(0);
+  const [filterPanel, setFilterPanel] = useState(false);
+  const [selectedEmployee, setSelectedEmployee] = useState<Employee>();
+  const [mutation, setMutation] = useState<Mutation>();
+  const [receipt, setReceipt] = useState<{ row: Deployment; text: string }>();
+  const restoreAfterSave = useRef(false);
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const results = useList<Deployment[]>(read ? address : null, revision);
+  const partners = useList<Partner[]>(read ? "/partners" : null);
+  const employeeFromUrl = useList<Employee>(read && values.employeeId && selectedEmployee?.id !== values.employeeId ? "/employees/" + values.employeeId : null);
+  const employeeName = selectedEmployee?.id === values.employeeId ? selectedEmployee?.name :
+    !employeeFromUrl.updating ? employeeFromUrl.value?.name : undefined;
+  const partnerName = partners.value?.find(partner => partner.id === values.partnerId)?.name;
+  const rows = results.value ?? [];
+  useListReturn(user.accountId, root, address, !results.updating && !results.error && results.value !== undefined);
+  useEffect(() => {
+    if (results.updating || !restoreAfterSave.current) return;
+    restoreAfterSave.current = false;
+    if (document.activeElement === document.body) resultsHeading.current?.focus();
+  }, [results.updating]);
+
+  const chips = [
+    values.status && { key: "status", label: "Status · " + values.status },
+    values.employeeId && { key: "employeeId", label: "Employee · " + (employeeName ?? (employeeFromUrl.updating ? "Loading…" : "Unavailable")) },
+    values.partnerId && { key: "partnerId", label: "Partner · " + (partnerName ?? (partners.updating ? "Loading…" : "Unavailable")) },
+    values.from && { key: "from", label: "From · " + formatDay(values.from) },
+    values.to && { key: "to", label: "Through · " + formatDay(values.to) },
+  ].filter(chip => Boolean(chip)) as { key: string; label: string }[];
+  const suffix = params.size ? "?" + params : "";
+  const detail = (id: string) => root + "/" + id + suffix;
+  const clear = () => filters.filter({});
+  const showReceiptLink = read && receipt && (results.error || (!results.updating && !rows.some(row => row.id === receipt.row.id)));
+  const hasRowActions = user.grants.includes("deployment.edit") || user.grants.includes("deployment.manage");
+
+  function saved(row: Deployment) {
+    const text = mutation?.kind === "book" ? "Deployment booked" : mutation?.kind === "complete" ? "Completion recorded" : "Deployment updated";
+    restoreAfterSave.current = read && mutation?.kind !== "book";
+    setMutation(undefined);
+    setReceipt({ row, text });
+    if (read) setRevision(value => value + 1);
   }
+
+  function openBooking(event: MouseEvent<HTMLButtonElement>) {
+    event.currentTarget.focus();
+    setMutation({ kind: "book" });
+  }
+
+  function recordLink(row: Deployment) {
+    return <a className="person" data-record-id={row.id} href={detail(row.id)}
+      onClick={() => rememberList(user.accountId, root, address, row.id)}>{row.employee}</a>;
+  }
+
+  function actions(row: Deployment) {
+    return <RowActions label={"Actions for " + row.employee + " at " + row.partner} actions={rowActions(row, user, setMutation)} />;
+  }
+
   return <>
-    <h1>Employee deployments</h1>
-    {error && <p className="error" role="alert">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
-    {(editing ? canEdit : canBook) && <section className="card">
-      <h2>{editing ? "Edit deployment" : "Book deployment"}</h2>
-      <form onSubmit={save}>
-        <label>Employee<select required disabled={!!editing || busy} value={draft.employeeId} onChange={e => setDraft({ ...draft, employeeId: e.target.value })}><option value="">Select employee</option>{employees.map(e => <option key={e.id} value={e.id}>{e.identifier} · {e.name}</option>)}</select></label>
-        <label>Partner<select required disabled={!!editing || busy} value={draft.partnerId} onChange={e => setDraft({ ...draft, partnerId: e.target.value })}><option value="">Select partner</option>{partners.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        <label>Start<input type="date" required value={draft.start} onChange={e => setDraft({ ...draft, start: e.target.value })} /></label>
-        <label>Planned end<input type="date" required min={draft.start} value={draft.end} onChange={e => setDraft({ ...draft, end: e.target.value })} /></label>
-        <label>Notes<textarea maxLength={4000} value={draft.notes} onChange={e => setDraft({ ...draft, notes: e.target.value })} /></label>
-        <Button disabled={busy || loading}>{busy ? "Saving…" : "Save deployment"}</Button>
-        {editing && <button type="button" onClick={() => { setEditing(null); setDraft({ employeeId: "", partnerId: "", start: "", end: "", notes: "" }); }}>Cancel edit</button>}
-      </form>
-    </section>}
-    {completing && canComplete && <section className="card"><h2>Complete {completing.employee}'s deployment</h2><form onSubmit={complete}><label>Final occupied day<input type="date" required min={completing.start} max={completing.end} value={completedOn} onChange={e => setCompletedOn(e.target.value)} /></label><Button disabled={busy}>Record completion</Button><button type="button" onClick={() => setCompleting(null)}>Cancel</button></form></section>}
-    {canRead && <section className="card"><label>Status<select value={filter} onChange={e => setFilter(e.target.value)}><option value="">All statuses</option>{deploymentStatuses.map(s => <option key={s}>{s}</option>)}</select></label>
-      {loading ? <p>Loading deployments…</p> : rows.length === 0 && !error ? <p>No deployments yet.</p> : <table><thead><tr><th>Employee</th><th>Partner</th><th>Start</th><th>Planned end</th><th>Final day</th><th>Status</th>{(canEdit || canComplete) && <th>Actions</th>}</tr></thead><tbody>{rows.filter(r => !filter || r.status === filter).map(row => <tr key={row.id}>
-        <td><a href={"/employees/" + row.employeeId}>{row.employee}</a></td><td><a href={"/partners/" + row.partnerId}>{row.partner}</a></td><td>{row.start}</td><td>{row.end}</td><td>{row.completedOn ?? "—"}</td><td>{row.status}</td>{(canEdit || canComplete) && <td>
-          {!row.completedOn && canEdit && <button disabled={busy} onClick={() => { setEditing(row); setDraft({ ...row, notes: row.notes ?? "" }); }}>Edit / extend</button>}
-          {!row.completedOn && canComplete && <button disabled={busy} onClick={() => { setCompleting(row); setCompletedOn(""); }}>Complete</button>}
-        </td>}</tr>)}</tbody></table>}
-    </section>}
+    <div className={read ? "title-row deployment-list-title" : "title-row"}>
+      <h1 ref={resultsHeading} tabIndex={-1} data-results-heading>Employee deployments</h1>
+      {book && <Button onClick={openBooking}><Plus size={17} aria-hidden="true" /> Book deployment</Button>}
+    </div>
+    {receipt && <div className="receipt" role="status">
+      {receipt.text}.
+      {showReceiptLink && <a className="person" href={detail(receipt.row.id)} onClick={() => rememberList(user.accountId, root, address, receipt.row.id)}>View deployment</a>}
+    </div>}
+    {read && <>
+      <div className="toolbar list-toolbar deployment-toolbar">
+        <EmployeePicker label="Employee search" onSelect={item => { if (item) { setSelectedEmployee(item); filters.select("employeeId", item.id); } }} />
+        <StatusSelect toolbar value={values.status ?? ""} onChange={status => filters.select("status", status)} />
+        <PartnerSelect toolbar value={values.partnerId ?? ""} partners={partners.value ?? []} onChange={id => filters.select("partnerId", id)} />
+        <Button type="button" variant="secondary" onClick={event => { event.currentTarget.focus(); setFilterPanel(true); }}>More filters{chips.length > 0 && " (" + chips.length + ")"}</Button>
+        {book && <div className="compact-book"><Button onClick={openBooking}><Plus size={17} aria-hidden="true" /> Book deployment</Button></div>}
+      </div>
+      {filters.invalid && <p className="list-feedback" role="status">Some filters could not be restored from this address.</p>}
+      {partners.error && <div className="list-feedback" role="alert">Business partner filter unavailable. <Button variant="secondary" onClick={partners.retry}>Retry</Button></div>}
+      <FilterChips chips={chips} remove={filters.remove} clear={clear} />
+      <ListFeedback updating={results.updating} error={results.error} count={results.value?.length}
+        label="deployment" filtered={Boolean(chips.length)} retry={results.retry} clear={clear} />
+      {rows.length > 0 && <>
+        <div className="card deployment-table">
+          <table>
+            <thead><tr>
+              <th scope="col">Employee</th><th scope="col">Business partner</th><th scope="col">Start</th>
+              <th scope="col">Planned end</th><th scope="col">Final day</th><th scope="col">Status</th>
+              {hasRowActions && <th scope="col"><span className="sr-only">Actions</span></th>}
+            </tr></thead>
+            <tbody>{rows.map(row => <tr key={row.id}>
+              <td>{recordLink(row)}</td><td>{row.partner}</td><td><Day value={row.start} /></td>
+              <td><Day value={row.end} /></td><td><Day value={row.completedOn} /></td><td><Badge value={row.status} /></td>
+              {hasRowActions && <td>{actions(row)}</td>}
+            </tr>)}</tbody>
+          </table>
+        </div>
+        <ul className="deployment-records">{rows.map(row => <li className="card deployment-record" key={row.id}>
+          <div className="record-heading">{recordLink(row)}<Badge value={row.status} /></div>
+          <p>{row.partner}</p>
+          <div className="record-heading"><p>Planned end <Day value={row.end} /></p>{actions(row)}</div>
+        </li>)}</ul>
+        <p className="muted list-note">All dates in Manila time</p>
+      </>}
+    </>}
+    {filterPanel && <MoreFilters values={values} partners={partners.value ?? []} onClose={() => setFilterPanel(false)}
+      onApply={draft => { filters.filter({ ...draft, employeeId: values.employeeId }); setFilterPanel(false); }} />}
+    {mutation && <DeploymentForm mutation={mutation} onSave={saved} onClose={() => setMutation(undefined)} />}
   </>;
+}
+
+function DeploymentDetail({ id, user }: { id: string; user: SessionUser }) {
+  const result = useResource<Deployment>(root + "/" + id);
+  const [mutation, setMutation] = useState<Mutation>();
+  const [notice, setNotice] = useState("");
+  const row = result.value;
+  const back = listAddress(root, location.search, deploymentRules);
+
+  return <>
+    <a className="back" href={back}><ArrowLeft size={16} aria-hidden="true" /> Back to deployments</a>
+    {result.error ? <div className="card state" role="alert">{result.error}</div> : !row ? <div className="card state" role="status">Loading deployment…</div> : <>
+      <div className="title-row"><h1 tabIndex={-1} data-results-heading>{row.employee} · {row.partner}</h1>
+        <RowActions label="Deployment actions" actions={rowActions(row, user, setMutation)} /></div>
+      {notice && <p className="receipt" role="status">{notice}</p>}
+      <section className="card form">
+        <dl className="grid">
+          <div><dt>Employee</dt><dd><a className="person" href={"/employees/" + row.employeeId}>{row.employee}</a></dd></div>
+          <div><dt>Business partner</dt><dd><a className="person" href={"/partners/" + row.partnerId}>{row.partner}</a></dd></div>
+          <div><dt>Start date</dt><dd><Day value={row.start} /></dd></div>
+          <div><dt>Planned end</dt><dd><Day value={row.end} /></dd></div>
+          <div><dt>Final occupied day</dt><dd><Day value={row.completedOn} /></dd></div>
+          <div><dt>Status</dt><dd><Badge value={row.status} /></dd></div>
+          <div><dt>Notes</dt><dd className="record-notes">{row.notes || "—"}</dd></div>
+        </dl>
+      </section>
+    </>}
+    {mutation && <DeploymentForm mutation={mutation} onClose={() => setMutation(undefined)} onSave={saved => {
+      result.setValue(saved);
+      setNotice(mutation.kind === "complete" ? "Completion recorded." : "Deployment updated.");
+      setMutation(undefined);
+    }} />}
+  </>;
+}
+
+export function Deployments({ user, path }: { user: SessionUser; path: string }) {
+  const normalized = path.replace(/\/$/, "");
+  if (normalized === root) return <DeploymentList user={user} />;
+  const match = /^\/deployments\/([\da-f-]+)$/i.exec(normalized);
+  if (!match) return <h1>Deployment page not found</h1>;
+  if (!canRead(user)) return <h1>Access denied</h1>;
+  return <DeploymentDetail id={match[1]} user={user} />;
 }

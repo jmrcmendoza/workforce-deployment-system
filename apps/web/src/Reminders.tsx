@@ -1,212 +1,187 @@
-import { useState, type FormEvent } from "react";
-import {
-  maxReminderLeadDays,
-  reminderReadGrants,
-  type Partner,
-  type ReminderKind,
-  type ReminderList,
-  type ReminderSettings,
-  type SessionUser,
-} from "@wdms/shared";
-import { api, message, useResource } from "./api";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Search, Settings } from "lucide-react";
+import { maxReminderLeadDays, reminderReadGrants, type Partner, type ReminderList, type ReminderSettings, type SessionUser } from "@wdms/shared";
+import { api, useList, writeMessage } from "./api";
+import { reminderRules, useFilters } from "./listFilters";
+import { formatDay } from "./officeDates";
 import { Button } from "./components/ui/Button";
+import { Dialog } from "./components/ui/Dialog";
+import { FilterChips, ListFeedback, type Chip } from "./components/ui/ListFeedback";
+import { Select } from "./components/ui/Select";
 
 export function canViewReminders(user: SessionUser) {
   return reminderReadGrants.every(grant => user.grants.includes(grant));
 }
 
-const officeTime = new Intl.DateTimeFormat("en-PH", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Asia/Manila",
+export const officeTime = new Intl.DateTimeFormat("en-PH", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila",
 });
 
-function ReminderResults({ query, filtered, retry }: { query: URLSearchParams; filtered: boolean; retry: () => void }) {
-  const { value, error } = useResource<ReminderList>("/reminders?" + query);
-  if (error) return (
-    <div className="state">
-      <p role="alert">{error}</p>
-      <Button variant="secondary" onClick={retry}>Retry</Button>
-    </div>
-  );
-  if (!value) return <p className="state" role="status">Loading reminders…</p>;
-  if (value.status === "unavailable") return (
-    <div className="state">
-      <p role="status">Reminders are unavailable until the first successful check.</p>
-      <Button variant="secondary" onClick={retry}>Refresh</Button>
-    </div>
-  );
-  const { kind, checkedAt, officeDate, rows } = value;
-  return (
-    <>
-      {filtered && (
-        <p className={rows.length === 0 ? "state" : "reminder-matches"} role="status">
-          {rows.length} matching {rows.length === 1 ? "assignment" : "assignments"}
-        </p>
-      )}
-      {rows.length === 0 ? (
-        !filtered && (
-          <p className="state" role="status">
-            {kind === "expiring" ? "No deployments expiring soon" : "No expired deployments"}
-            {value.status === "stale" ? " at the last check." : "."}
-          </p>
-        )
-      ) : (
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Employee</th>
-                <th scope="col">Business partner</th>
-                <th scope="col">Planned end</th>
-                <th scope="col">{kind === "expiring" ? "Days remaining" : "Days overdue"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(row => (
-                <tr key={row.deploymentId}>
-                  <td>
-                    <a className="person" href={"/employees/" + row.employeeId}>{row.employeeName}</a>
-                    {" · "}<span className="code">{row.employeeIdentifier}</span>
-                  </td>
-                  <td><a className="person" href={"/partners/" + row.partnerId}>{row.partnerName}</a></td>
-                  <td><time dateTime={row.end}>{row.end}</time></td>
-                  <td>{Math.abs(row.daysRemaining)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <footer className="reminder-footer">
-        <div>
-          {value.status === "stale" && <p role="status">Today’s check is pending. Showing results for {officeDate}.</p>}
-          <span>Last successful check {checkedAt && <time dateTime={checkedAt}>{officeTime.format(new Date(checkedAt))}</time>} (Manila)</span>
-        </div>
-        {value.status === "stale" && <Button variant="secondary" onClick={retry}>Refresh</Button>}
-      </footer>
-    </>
-  );
-}
-
-const emptyFilters = { q: "", partnerId: "" };
-
-export function ReminderLists({ revision = 0 }: { revision?: number }) {
-  const [kind, setKind] = useState<ReminderKind>("expiring");
-  const [filters, setFilters] = useState(emptyFilters);
-  const [attempt, setAttempt] = useState(0);
-  const { value: partners, error: partnerError } = useResource<Partner[]>("/partners");
-  const { q, partnerId } = filters;
+export function ReminderLists({ revision = 0, showQueue = false, onSnapshot }: {
+  revision?: number;
+  showQueue?: boolean;
+  onSnapshot?: (checkedAt: string | null) => void;
+}) {
+  const filters = useFilters(reminderRules);
+  const { q, partnerId } = filters.values;
+  const kind = filters.values.kind === "expired" ? "expired" : "expiring";
   const query = new URLSearchParams({ kind });
   if (q) query.set("q", q);
   if (partnerId) query.set("partnerId", partnerId);
+  if (showQueue) query.set("includeSummary", "1");
+  const list = useList<ReminderList>("/reminders?" + query, revision);
+  const partners = useList<Partner[]>("/partners");
+  const snapshot = list.value;
+  const checkedAt = snapshot?.checkedAt;
+  const summary = snapshot?.summary;
+  const ready = !list.updating && !list.error;
+  const expired = kind === "expired";
 
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    setFilters({
-      q: String(data.get("q") ?? "").trim(),
-      partnerId: String(data.get("partnerId") ?? ""),
-    });
+  useEffect(() => {
+    if (ready && checkedAt !== undefined) onSnapshot?.(checkedAt);
+  }, [ready, checkedAt, revision, onSnapshot]);
+
+  const chips: Chip[] = [];
+  const selectedPartner = partners.value?.find(partner => partner.id === partnerId);
+  if (q) chips.push({ key: "q", label: "Search · " + q });
+  if (partnerId) chips.push({ key: "partnerId", label: "Partner · " + (selectedPartner?.name ?? (partners.updating ? "Loading…" : "Unavailable")) });
+  function clear() {
+    filters.filter(filters.values.kind ? { kind } : {});
   }
 
-  return (
-    <section className="card reminder-lists" aria-labelledby="reminder-lists-title">
-      <h2 id="reminder-lists-title">Assignments by expiration status</h2>
-      <div className="tabs" role="group" aria-label="Expiration status">
-        <button type="button" aria-pressed={kind === "expiring"} onClick={() => setKind("expiring")}>Expiring soon</button>
-        <button type="button" aria-pressed={kind === "expired"} onClick={() => setKind("expired")}>Expired</button>
+  const window = summary?.leadDays;
+  const emptyQueue = expired ? "No expired assignments" :
+    window === 0 ? "No assignments expiring today" :
+      window === undefined ? "No assignments expiring soon" : "No assignments expiring in the next " + window + (window === 1 ? " day" : " days");
+  const previous = !ready && Boolean(snapshot);
+  const unavailable = ready && snapshot?.status === "unavailable";
+  const stale = snapshot?.status === "stale";
+  const rows = snapshot?.rows ?? [];
+  const overdueRows = snapshot?.kind === "expired";
+
+  return <section className={showQueue ? "reminder-lists reminder-queue" : "reminder-lists dashboard-follow-up"} aria-labelledby={showQueue ? "workspace-content-title" : "reminder-lists-title"}>
+    {showQueue ? <>
+      {window !== undefined && <p className="muted reminder-window">Reminder window · {window} {window === 1 ? "day" : "days"}</p>}
+      <div className="queue-tabs" role="group" aria-label="Expiration status">
+        <button type="button" aria-pressed={!expired} onClick={() => filters.select("kind", "expiring")}>Expiring soon {summary && <span>{summary.expiring ?? "—"}</span>}</button>
+        <button type="button" aria-pressed={expired} onClick={() => filters.select("kind", "expired")}>Expired {summary && <span>{summary.expired ?? "—"}</span>}</button>
       </div>
-      <form
-        className="toolbar reminder-filters"
-        aria-label="Filter assignments"
-        onSubmit={applyFilters}
-        onReset={() => setFilters(emptyFilters)}
-      >
-        <label>
-          Employee name or identifier
-          <input name="q" type="search" maxLength={200} />
-        </label>
-        <label>
-          Business partner
-          <select name="partnerId" disabled={!partners}>
-            <option value="">All business partners</option>
-            {partners?.map(partner => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
-          </select>
-        </label>
-        <Button variant="secondary">Apply filters</Button>
-        <Button type="reset" variant="secondary">Clear filters</Button>
-      </form>
-      {partnerError && <p className="error" role="alert">Business partner filter unavailable. {partnerError}</p>}
-      <ReminderResults
-        key={revision + ":" + attempt}
-        query={query}
-        filtered={Boolean(q || partnerId)}
-        retry={() => setAttempt(previous => previous + 1)}
-      />
-    </section>
-  );
+    </> : <div className="title-row">
+      <h2 id="reminder-lists-title">Assignments by expiration status</h2>
+      {checkedAt && !previous && !stale && <p className="muted">Last check <time dateTime={checkedAt}>{officeTime.format(new Date(checkedAt))}</time> · Manila</p>}
+    </div>}
+    <div className="toolbar list-toolbar">
+      {!showQueue && <Select className="toolbar-select" aria-label="Expiration status" value={kind} onChange={event => filters.select("kind", event.target.value)}>
+        <option value="expiring">Expiring soon</option><option value="expired">Expired</option>
+      </Select>}
+      <label className="search"><span className="sr-only">Search employee name or identifier</span><Search aria-hidden="true" size={17} />
+        <input name="q" type="search" placeholder="Search employee name or identifier" maxLength={200} value={filters.search}
+          onChange={event => filters.typeSearch(event.target.value)} />
+      </label>
+      <Select className="toolbar-select toolbar-select-partner" aria-label="Business partner" value={partnerId ?? ""} onChange={event => filters.select("partnerId", event.target.value)}>
+        <option value="">Business partner</option>
+        {partnerId && !selectedPartner && <option value={partnerId}>Selected partner unavailable</option>}
+        {partners.value?.map(partner => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
+      </Select>
+    </div>
+    {filters.invalid && <p className="list-feedback" role="status">Some filters could not be restored from this address.</p>}
+    {partners.error && <div className="list-feedback" role="alert">Business partner filter unavailable. <Button variant="secondary" onClick={partners.retry}>Retry</Button></div>}
+    <FilterChips chips={chips} remove={filters.remove} clear={clear} />
+    <ListFeedback updating={list.updating} error={list.error} count={snapshot?.status === "unavailable" || stale ? undefined : snapshot?.rows.length}
+      label="assignment" filtered={Boolean(chips.length)} retry={list.retry} clear={clear} empty={emptyQueue} />
+    {unavailable && <div className="card state"><h2>Reminders unavailable</h2><p>The first successful check is pending.</p>
+      <Button type="button" variant="secondary" onClick={list.retry}>Refresh</Button>
+    </div>}
+    {stale && ready && rows.length === 0 && <div className="card state"><h2>No matching assignments at the last check</h2>
+      {chips.length > 0 && <Button type="button" variant="secondary" onClick={clear}>Clear filters</Button>}
+    </div>}
+    {rows.length > 0 && <div className="card">
+      <table className="responsive-records">
+        <thead><tr><th scope="col">Employee</th><th scope="col">Business partner</th><th scope="col">Planned end</th>
+          <th scope="col">{overdueRows ? "Time overdue" : "Time remaining"}</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.deploymentId}>
+          <td data-label="Employee"><a className="person" href={"/employees/" + row.employeeId}>{row.employeeName}</a> <span className="code">· {row.employeeIdentifier}</span></td>
+          <td data-label="Business partner"><a className="person" href={"/partners/" + row.partnerId}>{row.partnerName}</a></td>
+          <td data-label="Planned end"><time dateTime={row.end}>{formatDay(row.end)}</time></td>
+          <td data-label={overdueRows ? "Time overdue" : "Time remaining"}>{row.daysRemaining === 0 ? "Due today" :
+            Math.abs(row.daysRemaining) + (Math.abs(row.daysRemaining) === 1 ? " day" : " days")}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {checkedAt && (showQueue || previous || stale) && <div className="reminder-check">
+      <div>
+        {stale && <p>Today’s check is pending. Showing the last successful check for {snapshot.officeDate && formatDay(snapshot.officeDate)}.</p>}
+        <span>{previous ? "Previous results · " : ""}Last successful check <time dateTime={checkedAt}>{officeTime.format(new Date(checkedAt))}</time> · Manila</span>
+      </div>
+      {stale && ready && <Button type="button" variant="secondary" onClick={list.retry}>Refresh</Button>}
+    </div>}
+  </section>;
 }
 
-function LeadTime({ refresh }: { refresh: () => void }) {
-  const { value, error } = useResource<ReminderSettings>("/settings/reminders");
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState("");
-  const [saved, setSaved] = useState(false);
+function LeadTime({ onClose, onSave }: { onClose: () => void; onSave: (settings: ReminderSettings) => void }) {
+  const settings = useList<ReminderSettings>("/settings/reminders");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const submitting = useRef(false);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const leadDays = Number(new FormData(event.currentTarget).get("leadDays"));
-    setSaving(true);
-    setSaveError("");
-    setSaved(false);
+    if (submitting.current) return;
+    const data = new FormData(event.currentTarget);
+    submitting.current = true;
+    setPending(true);
+    setError("");
     try {
-      await api<ReminderSettings>("/settings/reminders", "PATCH", { leadDays });
-      setSaved(true);
-      refresh();
+      onSave(await api<ReminderSettings>("/settings/reminders", "PATCH", { leadDays: Number(data.get("leadDays")) }));
     } catch (error) {
-      setSaveError(message(error));
+      setError(writeMessage(error));
     } finally {
-      setSaving(false);
+      submitting.current = false;
+      setPending(false);
     }
   }
 
-  return (
-    <section className="card reminder-settings" aria-labelledby="reminder-settings-title">
-      <h2 id="reminder-settings-title">Reminder settings</h2>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!value && !error && <p role="status">Loading reminder settings…</p>}
-      {value && (
-        <form onSubmit={save}>
-          <div className="reminder-setting-controls">
-            <label htmlFor="reminder-lead-days">Lead time in days</label>
-            <div className="actions">
-              <input id="reminder-lead-days" name="leadDays" type="number" min={0} max={maxReminderLeadDays}
-                step={1} defaultValue={value.leadDays} required disabled={saving}
-                onChange={() => { setSaved(false); setSaveError(""); }} />
-              <Button disabled={saving}>{saving ? "Saving…" : "Save lead time"}</Button>
-            </div>
-          </div>
-          {saveError && <p className="error" role="alert">{saveError}</p>}
-          {saved && <p role="status">Lead time saved.</p>}
-        </form>
-      )}
-    </section>
-  );
+  return <Dialog title="Reminder settings" description="Saving the reminder window runs a new check." pending={pending} formReady={Boolean(settings.value)} onClose={onClose}>{cancel =>
+    <form className="dialog-form" onSubmit={save}>
+      <div className="dialog-body stack">
+        {settings.updating && <p role="status">Loading reminder settings…</p>}
+        {settings.error && <div role="alert"><p>{settings.error}</p><Button type="button" variant="secondary" onClick={settings.retry}>Retry</Button></div>}
+        {settings.value && <label>Lead time in days
+          <input name="leadDays" type="number" min={0} max={maxReminderLeadDays} step={1} defaultValue={settings.value.leadDays} required />
+        </label>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </div>
+      <div className="dialog-actions">
+        <Button type="button" variant="secondary" onClick={cancel} disabled={pending}>Cancel</Button>
+        <Button disabled={pending || !settings.value}>{pending ? "Saving…" : "Save changes"}</Button>
+      </div>
+    </form>}
+  </Dialog>;
 }
 
 export function Reminders({ user }: { user: SessionUser }) {
   const [version, setVersion] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [receipt, setReceipt] = useState<{ days: number; checkedAt?: string }>();
   const canView = canViewReminders(user);
   const canManage = user.grants.includes("monitoring.manage");
-  const refresh = () => setVersion(previous => previous + 1);
+  const confirmCheck = useCallback((checkedAt: string | null) => {
+    if (checkedAt) setReceipt(previous => previous && !previous.checkedAt ? { ...previous, checkedAt } : previous);
+  }, []);
 
-  return (
-    <>
-      <div className="title-row"><h1>Contract expiration</h1></div>
-      {!canView && !canManage && <section className="card state">You do not have permission to view contract reminders.</section>}
-      {canView && <ReminderLists revision={version} />}
-      {canManage && <LeadTime refresh={refresh} />}
-    </>
-  );
+  return <>
+    <div className="title-row"><h1 id="workspace-content-title" tabIndex={-1} data-results-heading>Contract expiration</h1>
+      {canManage && <Button onClick={event => { event.currentTarget.focus(); setEditing(true); }}><Settings size={16} aria-hidden="true" /> Reminder settings</Button>}
+    </div>
+    {receipt && <p className="receipt" role="status">
+      Reminder window saved · {receipt.days} {receipt.days === 1 ? "day" : "days"}.
+      {receipt.checkedAt && <> Last successful check {officeTime.format(new Date(receipt.checkedAt))} · Manila.</>}
+    </p>}
+    {canView && <ReminderLists revision={version} showQueue onSnapshot={confirmCheck} />}
+    {editing && <LeadTime onClose={() => setEditing(false)} onSave={settings => {
+      setReceipt({ days: settings.leadDays });
+      setEditing(false);
+      setVersion(value => value + 1);
+    }} />}
+  </>;
 }

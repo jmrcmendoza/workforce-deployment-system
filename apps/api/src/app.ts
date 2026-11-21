@@ -174,17 +174,22 @@ export function createApp(db: Database, clock: Clock = systemClock) {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
     if (err instanceof z.ZodError) {
       const issue = err.issues[0];
-      return c.json({ error: [issue.path.join("."), issue.message].filter(Boolean).join(" — ") }, 400);
+      const fieldErrors = Object.fromEntries(err.issues.filter(issue => issue.path.length === 1).map(issue => [issue.path[0], issue.message]));
+      return c.json({
+        error: [issue.path.join("."), issue.message].filter(Boolean).join(" — "),
+        ...(Object.keys(fieldErrors).length && { fieldErrors }),
+      }, 400);
     }
     // PostgreSQL exclusion violations can be wrapped by Prisma's driver adapter.
     const detail = String(err) + JSON.stringify((err as { meta?: unknown }).meta ?? {});
-    if (detail.includes("23P01") || detail.includes("deployment_employee_period_exclusion")) return c.json({ error: "This employee already has a deployment during those dates." }, 409);
+    if (detail.includes("23P01") || detail.includes("deployment_employee_period_exclusion")) return c.json({ error: "This employee already has a deployment during those dates.", code: "deployment_overlap" }, 409);
     if (detail.includes("Inactive employees cannot be booked") || detail.includes("Inactive partners cannot be booked")) return c.json({ error: "Choose an active employee and partner." }, 409);
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
       const resource = c.req.path.split("/")[2];
       if (err.code === "P2002") {
         const field = resource === "roles" ? "role name" : resource === "users" ? "username" : "employee identifier";
-        return c.json({ error: `This ${field} is already in use.` }, 409);
+        const error = `This ${field} is already in use.`;
+        return c.json({ error, ...(resource === "employees" && { fieldErrors: { identifier: error } }) }, 409);
       }
       if (err.code === "P2003" && resource === "users") return c.json({ error: "Role not found." }, 404);
       if (err.code === "P2025") {

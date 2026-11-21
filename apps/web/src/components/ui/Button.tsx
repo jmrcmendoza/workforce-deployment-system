@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentPropsWithRef } from "react";
 import { cva } from "class-variance-authority";
 
 export const buttonClass = cva("btn", {
@@ -8,7 +8,7 @@ export const buttonClass = cva("btn", {
 export function Button({
   variant = "primary",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentPropsWithRef<"button"> & {
   variant?: "primary" | "secondary";
 }) {
   return <button {...props} className={buttonClass({ variant })} />;

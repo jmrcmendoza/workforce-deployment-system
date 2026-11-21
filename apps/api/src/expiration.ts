@@ -21,6 +21,7 @@ export const reminderQuery = z.object({
   kind: z.enum(reminderKinds),
   q: z.string().trim().max(200).default(""),
   partnerId: z.string().uuid().optional(),
+  includeSummary: z.literal("1").optional(),
 }).strict();
 export const reminderSettings = z.object({
   leadDays: z.number().int().min(0).max(maxReminderLeadDays),
@@ -165,12 +166,24 @@ export async function readReminderSnapshot(tx: Transaction, now: Date): Promise<
 
 export function listReminders(
   db: Database,
-  { kind, q, partnerId }: z.infer<typeof reminderQuery>,
+  { kind, q, partnerId, includeSummary }: z.infer<typeof reminderQuery>,
   clock: Clock,
 ): Promise<ReminderList> {
   return db.$transaction(async tx => {
     const snapshot = await readReminderSnapshot(tx, clock());
-    if (snapshot.status === "unavailable") return { kind, ...snapshot, rows: [] };
+    const base: Omit<ReminderList, "rows"> = { kind, ...snapshot };
+    if (includeSummary) {
+      const { leadDays } = await getReminderSettings(tx);
+      const counts = snapshot.status === "unavailable" ? null : await tx.reminderResult.groupBy({
+        by: ["kind"], _count: { _all: true },
+      });
+      base.summary = {
+        leadDays,
+        expiring: counts && (counts.find(row => row.kind === "expiring")?._count._all ?? 0),
+        expired: counts && (counts.find(row => row.kind === "expired")?._count._all ?? 0),
+      };
+    }
+    if (snapshot.status === "unavailable") return { ...base, rows: [] };
     const term = q.replace(/[\\%_]/g, "\\$&");
     const results = await tx.reminderResult.findMany({
       where: {
@@ -194,8 +207,7 @@ export function listReminders(
       },
     });
     return {
-      kind,
-      ...snapshot,
+      ...base,
       rows: results.map(({ deploymentId, daysRemaining, end, deployment: { employee, partner } }) => ({
         deploymentId,
         employeeId: employee.id,

@@ -131,6 +131,7 @@ test("EMP-1 preserves identifiers, rejects duplicates and searches literal chara
     status: "Inactive",
   });
   assert.equal(duplicate.status, 409);
+  assert.deepEqual((await duplicate.json()).fieldErrors, { identifier: "This employee identifier is already in use." });
   assert.equal(await db.employee.count({ where: { identifier: "0017" } }), 1);
   assert.equal(
     (
