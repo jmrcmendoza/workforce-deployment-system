@@ -16,6 +16,7 @@ Designs and execution plans live under `documents/superpowers/`. Each pair share
 | Dashboard | [Plan](documents/superpowers/plans/2026-11-21-06-dashboard.md) | [Spec](documents/superpowers/specs/2026-11-21-06-dashboard-design.md) |
 | Workspace interface redesign | [Plan](documents/superpowers/plans/2026-11-21-07-workspace-interface-redesign.md) | [Spec](documents/superpowers/specs/2026-11-21-07-workspace-interface-redesign-design.md) |
 | Query performance and loading | [Plan](documents/superpowers/plans/2026-11-22-08-query-performance.md) | [Spec](documents/superpowers/specs/2026-11-22-08-query-performance-design.md) |
+| Mobile workspace and iPhone 12 support | [Plan](documents/superpowers/plans/2026-11-22-09-mobile-workspace.md) | [Spec](documents/superpowers/specs/2026-11-22-09-mobile-workspace-design.md) |
 
 ## Run the staff registers locally
 
