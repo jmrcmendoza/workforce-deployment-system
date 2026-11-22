@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { deploymentStatuses, reminderKinds, statuses } from "@wdms/shared";
 import { dateOnly } from "./officeDates.ts";
+import { workspaceNavigationEvent } from "./workspaceNavigation.ts";
 
 type Rule = (value: string) => boolean;
 export type FilterRules = Readonly<Record<string, Rule>>;
@@ -60,9 +61,11 @@ export function useFilters(rules: FilterRules) {
       setSearch(next.values.q ?? "");
     }
     window.addEventListener("popstate", restore);
+    window.addEventListener(workspaceNavigationEvent, restore);
     return () => {
       clearTimeout(pending.current);
       window.removeEventListener("popstate", restore);
+      window.removeEventListener(workspaceNavigationEvent, restore);
     };
   }, [rules]);
 

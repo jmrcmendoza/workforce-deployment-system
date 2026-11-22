@@ -6,12 +6,19 @@ export class ApiError extends Error {
   }
 }
 
+let sessionVersion = 0;
+
+export function updateSessionVersion() {
+  sessionVersion += 1;
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
+  const requestSession = sessionVersion;
   const res = await fetch("/api" + path, {
     method,
     signal,
@@ -20,10 +27,10 @@ export async function api<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
-    if (res.status === 401 && path !== "/session" && !signal?.aborted)
-      window.dispatchEvent(new Event("session-expired"));
-    if (res.status === 403 && path !== "/session" && !signal?.aborted)
-      window.dispatchEvent(new Event("access-denied"));
+    if (path !== "/session" && requestSession === sessionVersion && !signal?.aborted) {
+      if (res.status === 401) window.dispatchEvent(new Event("session-expired"));
+      if (res.status === 403) window.dispatchEvent(new Event("access-denied"));
+    }
     const detail = await res.json().catch(() => ({}));
     throw new ApiError(
       detail.error ?? "Unable to complete the request.",

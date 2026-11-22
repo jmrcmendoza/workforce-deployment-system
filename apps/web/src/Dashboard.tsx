@@ -3,6 +3,7 @@ import { useList } from "./api";
 import { canViewReminders, officeTime, ReminderLists } from "./Reminders";
 import { formatDay, officeDay } from "./officeDates";
 import { Button } from "./components/ui/Button";
+import { Skeleton } from "./components/ui/Skeleton";
 
 const measures = {
   activeEmployees: "Active employees",
@@ -30,7 +31,7 @@ export function Dashboard({ user }: { user: SessionUser }) {
         {(Object.keys(measures) as Array<keyof typeof measures>).map(key => (
           <div className={"card dashboard-tile dashboard-tile-" + key} key={key}>
             <dt>{measures[key]}</dt>
-            <dd>{updating && !value ? <span className="tile-placeholder" aria-hidden="true" /> : value?.[key] ?? "Unavailable"}</dd>
+            <dd>{updating && !value ? <Skeleton className="tile-placeholder" /> : value?.[key] ?? "Unavailable"}</dd>
           </div>
         ))}
       </dl>

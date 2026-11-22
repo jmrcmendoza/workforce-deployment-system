@@ -8,6 +8,7 @@ import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
 import { FilterChips, ListFeedback, type Chip } from "./components/ui/ListFeedback";
 import { Select } from "./components/ui/Select";
+import { LoadingSkeleton, Skeleton, TableSkeleton } from "./components/ui/Skeleton";
 
 export function canViewReminders(user: SessionUser) {
   return reminderReadGrants.every(grant => user.grants.includes(grant));
@@ -78,17 +79,22 @@ export function ReminderLists({ revision = 0, showQueue = false, onSnapshot }: {
         <input name="q" type="search" placeholder="Search employee name or identifier" maxLength={200} value={filters.search}
           onChange={event => filters.typeSearch(event.target.value)} />
       </label>
-      <Select className="toolbar-select toolbar-select-partner" aria-label="Business partner" value={partnerId ?? ""} onChange={event => filters.select("partnerId", event.target.value)}>
+      {partners.updating && !partners.value ? <div className="toolbar-select toolbar-select-partner">
+        <LoadingSkeleton label="Loading business partners…"><Skeleton className="skeleton-control" /></LoadingSkeleton>
+      </div> : <Select className="toolbar-select toolbar-select-partner" aria-label="Business partner" value={partnerId ?? ""} onChange={event => filters.select("partnerId", event.target.value)}>
         <option value="">Business partner</option>
         {partnerId && !selectedPartner && <option value={partnerId}>Selected partner unavailable</option>}
         {partners.value?.map(partner => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
-      </Select>
+      </Select>}
     </div>
     {filters.invalid && <p className="list-feedback" role="status">Some filters could not be restored from this address.</p>}
     {partners.error && <div className="list-feedback" role="alert">Business partner filter unavailable. <Button variant="secondary" onClick={partners.retry}>Retry</Button></div>}
     <FilterChips chips={chips} remove={filters.remove} clear={clear} />
     <ListFeedback updating={list.updating} error={list.error} count={snapshot?.status === "unavailable" || stale ? undefined : snapshot?.rows.length}
       label="assignment" filtered={Boolean(chips.length)} retry={list.retry} clear={clear} empty={emptyQueue} />
+    {list.updating && !snapshot && <div className="card">
+      <TableSkeleton columns={["Employee", "Business partner", "Planned end", expired ? "Time overdue" : "Time remaining"]} />
+    </div>}
     {unavailable && <div className="card state"><h2>Reminders unavailable</h2><p>The first successful check is pending.</p>
       <Button type="button" variant="secondary" onClick={list.retry}>Refresh</Button>
     </div>}
@@ -144,7 +150,9 @@ function LeadTime({ onClose, onSave }: { onClose: () => void; onSave: (settings:
   return <Dialog title="Reminder settings" description="Saving the reminder window runs a new check." pending={pending} formReady={Boolean(settings.value)} onClose={onClose}>{cancel =>
     <form className="dialog-form" onSubmit={save}>
       <div className="dialog-body stack">
-        {settings.updating && <p role="status">Loading reminder settings…</p>}
+        {settings.updating && !settings.value && <LoadingSkeleton label="Loading reminder settings…">
+          <div className="skeleton-field"><Skeleton className="skeleton-value" /><Skeleton className="skeleton-control" /></div>
+        </LoadingSkeleton>}
         {settings.error && <div role="alert"><p>{settings.error}</p><Button type="button" variant="secondary" onClick={settings.retry}>Retry</Button></div>}
         {settings.value && <label>Lead time in days
           <input name="leadDays" type="number" min={0} max={maxReminderLeadDays} step={1} defaultValue={settings.value.leadDays} required />

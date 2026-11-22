@@ -12,11 +12,16 @@ import { Button, buttonClass } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
 import { Select } from "./components/ui/Select";
 import { RegisterFilters, useRegister } from "./components/ui/RegisterFilters";
+import { LoadingSkeleton, RecordSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import { listAddress, rememberList } from "./listReturn";
 import { registerRules } from "./listFilters";
 import { formatDay, officeDay } from "./officeDates";
+import { navigateWorkspace } from "./workspaceNavigation";
 
 const root = "/partners";
+const directoryColumns = ["Partner", "Contact person", "Status"];
+const rosterColumns = ["Employee", "Identifier", "Start date", "Planned end", "Status"];
+const historyColumns = ["Employee", "Start", "Planned end", "Final day", "Status"];
 const profile = (id: string) => `${root}/${id}`;
 const registerAddress = () => listAddress(root, location.search, registerRules);
 const registerSuffix = () => registerAddress().slice(root.length);
@@ -49,8 +54,9 @@ function Directory({ user }: { user: SessionUser }) {
     </div>
     {receipt && <p className="receipt" role="status">Partner added. <a className="person" href={profile(receipt.id) + suffix}>View partner</a></p>}
     <RegisterFilters filters={filters} list={list} label="business partner" searchLabel="Search partners by name" />
+    {list.updating && list.value === undefined && <div className="card"><TableSkeleton columns={directoryColumns} /></div>}
     {!!list.value?.length && <div className="card"><table className="responsive-records">
-      <thead><tr><th scope="col">Partner</th><th scope="col">Contact person</th><th scope="col">Status</th></tr></thead>
+      <thead><tr>{directoryColumns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
       <tbody>{list.value.map(row => <tr key={row.id}>
         <td data-label="Partner"><a className="person" data-record-id={row.id} href={profile(row.id) + suffix}
           onClick={() => rememberList(user.accountId, root, address, row.id)}>{row.name}</a></td>
@@ -76,14 +82,15 @@ function PartnerForm({ row, user, onClose, onSave }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
-    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    const form = event.currentTarget;
+    const fields = Object.fromEntries(new FormData(form));
     if (row) {
       for (const key of ["name", "contactName", "phone", "email"] as const) {
         if (fields[key] === (row[key] ?? "")) delete fields[key];
       }
       if (Object.keys(fields).length === 0) {
         if (onClose) onClose();
-        else location.assign(profile(row.id) + registerSuffix());
+        else navigateWorkspace(profile(row.id) + registerSuffix());
         return;
       }
     }
@@ -96,8 +103,9 @@ function PartnerForm({ row, user, onClose, onSave }: {
         row ? "PATCH" : "POST",
         fields,
       );
+      if (!form.isConnected) return;
       if (onSave) onSave(saved);
-      else if (canView) location.assign(profile(saved.id) + registerSuffix());
+      else if (canView) navigateWorkspace(profile(saved.id) + registerSuffix());
       else setCreated(saved);
     } catch (e) {
       setError(writeMessage(e));
@@ -112,9 +120,7 @@ function PartnerForm({ row, user, onClose, onSave }: {
       <section className="card form">
         <h1>Partner added</h1>
         <p>{created.name}</p>
-        <a className={buttonClass()} href={root + "/new"}>
-          Add another partner
-        </a>
+        <Button onClick={() => setCreated(undefined)}>Add another partner</Button>
       </section>
     );
   const title = row ? "Edit partner" : "Add partner";
@@ -147,9 +153,7 @@ function Roster({ id }: { id: string }) {
   if (error) return <Notice text={error} />;
   if (!value)
     return (
-      <p className="state" role="status">
-        Loading current deployments…
-      </p>
+      <LoadingSkeleton label="Loading current deployments…"><div className="scroll"><TableSkeleton columns={rosterColumns} /></div></LoadingSkeleton>
     );
   if (!value.length)
     return <p className="state">No employees are currently deployed here.</p>;
@@ -158,11 +162,7 @@ function Roster({ id }: { id: string }) {
       <table className="responsive-records">
         <thead>
           <tr>
-            <th scope="col">Employee</th>
-            <th scope="col">Identifier</th>
-            <th scope="col">Start date</th>
-            <th scope="col">Planned end</th>
-            <th scope="col">Status</th>
+            {rosterColumns.map(column => <th key={column} scope="col">{column}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -188,11 +188,10 @@ function Roster({ id }: { id: string }) {
 function DeploymentHistory({ id }: { id: string }) {
   const { value, error } = useResource<Deployment[]>(profile(id) + "/deployments");
   if (error) return <Notice text={error} />;
-  if (!value) return <p role="status">Loading history…</p>;
+  if (!value) return <LoadingSkeleton label="Loading history…"><div className="scroll"><TableSkeleton columns={historyColumns} /></div></LoadingSkeleton>;
   if (!value.length) return <p>No deployment history yet.</p>;
   return <div className="scroll"><table className="responsive-records">
-    <thead><tr><th scope="col">Employee</th><th scope="col">Start</th><th scope="col">Planned end</th>
-      <th scope="col">Final day</th><th scope="col">Status</th></tr></thead>
+    <thead><tr>{historyColumns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
     <tbody>{value.map(row => <tr key={row.id}>
       <td data-label="Employee"><a className="person" href={"/employees/" + row.employeeId}>{row.employee}</a></td>
       <td data-label="Start"><time dateTime={row.start}>{formatDay(row.start)}</time></td>
@@ -210,6 +209,7 @@ function Details({ row, user }: { row: Partner; user: SessionUser }) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [historyOpened, setHistoryOpened] = useState(false);
   const [receipt, setReceipt] = useState("");
   const statusSubmitting = useRef(false);
   const canReadRoster =
@@ -303,7 +303,12 @@ function Details({ row, user }: { row: Partner; user: SessionUser }) {
           <p className="muted">As of {formatDay(officeDay())} · Manila</p>
           <Roster id={row.id} />
         </section>
-        <details className="card partner-history"><summary>Deployment history</summary><DeploymentHistory id={row.id} /></details>
+        <details className="card partner-history" onToggle={event => {
+          if (event.currentTarget.open) setHistoryOpened(true);
+        }}>
+          <summary>Deployment history</summary>
+          {historyOpened && <DeploymentHistory id={row.id} />}
+        </details>
       </>}
     </>
   );
@@ -327,11 +332,7 @@ function PartnerPage({
       </>
     );
   if (!value)
-    return (
-      <p className="card state" role="status">
-        Loading partner…
-      </p>
-    );
+    return <><RegisterBack /><RecordSkeleton label="Loading partner…" fields={4} editing={edit} /></>;
   return edit ? (
     <PartnerForm row={value} user={user} />
   ) : (

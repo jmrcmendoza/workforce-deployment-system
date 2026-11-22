@@ -2,8 +2,9 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { SlidersHorizontal, X } from "lucide-react";
 import { Button } from "./Button";
 
-export function FilterPanel({ count, children }: {
+export function FilterPanel({ count, onOpen, children }: {
   count: number;
+  onOpen?: () => void;
   children: (close: () => void) => ReactNode;
 }) {
   const id = useId();
@@ -43,7 +44,11 @@ export function FilterPanel({ count, children }: {
       <SlidersHorizontal size={16} aria-hidden="true" /> Filters{count > 0 && <span className="filter-panel-count">{count}</span>}
     </Button>
     <div ref={panel} id={id} className="filter-panel" popover="auto" role="region" aria-labelledby={id + "-title"}
-      onToggle={event => setOpen(event.newState === "open")}>
+      onToggle={event => {
+        const opened = event.newState === "open";
+        setOpen(opened);
+        if (opened) onOpen?.();
+      }}>
       <header className="filter-panel-header">
         <h2 id={id + "-title"} ref={heading} tabIndex={-1}>Filters</h2>
         <button type="button" className="icon-button" popoverTarget={id} popoverTargetAction="hide" aria-label="Close filters">

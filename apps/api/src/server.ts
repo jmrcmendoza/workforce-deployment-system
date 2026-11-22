@@ -7,7 +7,8 @@ import { initializeRoleTemplates } from "./roles.ts";
 const db = connect();
 await initializeRoleTemplates(db);
 const reminders = startReminderScheduler(db);
-const server = serve({ fetch: createApp(db).fetch, hostname: process.env.API_HOST ?? "127.0.0.1", port: Number(process.env.PORT ?? 3001) });
+const app = createApp(db, undefined, { performanceTiming: process.env.PERFORMANCE_TIMING === "1" });
+const server = serve({ fetch: app.fetch, hostname: process.env.API_HOST ?? "127.0.0.1", port: Number(process.env.PORT ?? 3001) });
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
     const closed = new Promise<void>(resolve => server.close(() => resolve()));

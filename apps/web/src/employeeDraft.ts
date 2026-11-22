@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, type Dispatch, type SetStateAction } from "react";
 import type { SessionUser } from "@wdms/shared";
 
 export type EmployeeDraft = {
@@ -10,7 +10,7 @@ export type EmployeeDraft = {
 
 export const EmployeeDraftContext = createContext<{
   draft?: EmployeeDraft;
-  remember: (draft?: EmployeeDraft) => void;
+  remember: Dispatch<SetStateAction<EmployeeDraft | undefined>>;
 } | null>(null);
 
 export function authorizedDraft(draft: EmployeeDraft | undefined, user: SessionUser) {

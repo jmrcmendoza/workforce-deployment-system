@@ -15,15 +15,19 @@ import {
 } from "@wdms/shared";
 import { api, ApiError, writeMessage, useResource } from "./api";
 import { Button, buttonClass } from "./components/ui/Button";
-import { EmployeeDraftContext } from "./employeeDraft";
+import { EmployeeDraftContext, type EmployeeDraft } from "./employeeDraft";
 import { Dialog } from "./components/ui/Dialog";
 import { Select } from "./components/ui/Select";
 import { RegisterFilters, useRegister } from "./components/ui/RegisterFilters";
+import { LoadingSkeleton, RecordSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import { listAddress, rememberList } from "./listReturn";
 import { registerRules } from "./listFilters";
 import { formatDay } from "./officeDates";
+import { navigateWorkspace } from "./workspaceNavigation";
 
 const root = "/employees";
+const registerColumns = ["Employee", "Identifier", "Email", "Status"];
+const historyColumns = ["Business partner", "Start date", "Planned end", "Final occupied day", "Status"];
 const profile = (id: string) => root + "/" + id;
 const registerAddress = () => listAddress(root, location.search, registerRules);
 const registerSuffix = () => registerAddress().slice(root.length);
@@ -53,8 +57,9 @@ function Register({ user, restoreEditor }: { user: SessionUser; restoreEditor: b
     </div>
     {receipt && <p className="receipt" role="status">Employee registered. <a className="person" href={profile(receipt.id) + suffix}>View employee</a></p>}
     <RegisterFilters filters={filters} list={list} label="employee" searchLabel="Search name or identifier" />
+    {list.updating && list.value === undefined && <div className="card"><TableSkeleton columns={registerColumns} /></div>}
     {!!list.value?.length && <div className="card"><table className="responsive-records">
-      <thead><tr><th scope="col">Employee</th><th scope="col">Identifier</th><th scope="col">Email</th><th scope="col">Status</th></tr></thead>
+      <thead><tr>{registerColumns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
       <tbody>{list.value.map(row => <tr key={row.id}>
         <td data-label="Employee"><a className="person" data-record-id={row.id} href={profile(row.id) + suffix}
           onClick={() => rememberList(user.accountId, root, address, row.id)}>{row.name}</a></td>
@@ -94,11 +99,12 @@ function EmployeeForm({ row, user, onClose, onSave }: {
       }
       if (!Object.keys(fields).length) {
         if (onClose) onClose();
-        else location.assign(profile(row.id) + registerSuffix());
+        else navigateWorkspace(profile(row.id) + registerSuffix());
         return;
       }
     }
-    remember({ accountId: user.accountId, employeeId: row?.id, action, fields });
+    const draft: EmployeeDraft = { accountId: user.accountId, employeeId: row?.id, action, fields };
+    remember(draft);
     submitting.current = true;
     setSaving(true);
     setError("");
@@ -109,9 +115,10 @@ function EmployeeForm({ row, user, onClose, onSave }: {
         row ? "PATCH" : "POST",
         fields,
       );
-      remember(undefined);
+      remember(previous => previous === draft ? undefined : previous);
+      if (!form.isConnected) return;
       if (onSave) onSave(saved);
-      else if (user.grants.includes("employee.view")) location.assign(profile(saved.id) + registerSuffix());
+      else if (user.grants.includes("employee.view")) navigateWorkspace(profile(saved.id) + registerSuffix());
       else setCreated(saved);
     } catch (e) {
       if (e instanceof ApiError && e.fieldErrors && Object.keys(e.fieldErrors).length) {
@@ -131,9 +138,7 @@ function EmployeeForm({ row, user, onClose, onSave }: {
         <p>
           {created.name} · {created.identifier}
         </p>
-        <a className={buttonClass()} href={root + "/new"}>
-          Add employee
-        </a>
+        <Button onClick={() => setCreated(undefined)}>Add employee</Button>
       </section>
     );
   const title = row ? "Edit employee" : "Add employee";
@@ -170,9 +175,7 @@ function History({ id }: { id: string }) {
   if (error) return <Notice text={error} />;
   if (!value)
     return (
-      <p className="state" role="status">
-        Loading assignments…
-      </p>
+      <LoadingSkeleton label="Loading assignments…"><div className="scroll"><TableSkeleton columns={historyColumns} /></div></LoadingSkeleton>
     );
   if (!value.length)
     return (
@@ -186,11 +189,7 @@ function History({ id }: { id: string }) {
       <table className="responsive-records">
         <thead>
           <tr>
-            <th scope="col">Business partner</th>
-            <th scope="col">Start date</th>
-            <th scope="col">Planned end</th>
-            <th scope="col">Final occupied day</th>
-            <th scope="col">Status</th>
+            {historyColumns.map(column => <th key={column} scope="col">{column}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -227,14 +226,15 @@ function Details({ row, user, restoreEditor }: { row: Employee; user: SessionUse
     event.preventDefault();
     if (statusSubmitting.current) return;
     statusSubmitting.current = true;
-    remember({ accountId: user.accountId, employeeId: row.id, action: "status", fields: { status } });
+    const draft: EmployeeDraft = { accountId: user.accountId, employeeId: row.id, action: "status", fields: { status } };
+    remember(draft);
     setSaving(true);
     setError("");
     try {
       setEmployee(
         await api<Employee>(profile(row.id) + "/status", "PATCH", { status }),
       );
-      remember(undefined);
+      remember(previous => previous === draft ? undefined : previous);
     } catch (e) {
       setError(writeMessage(e));
     } finally {
@@ -349,11 +349,7 @@ function RecordPage({
       </>
     );
   if (!value)
-    return (
-      <p role="status" className="state">
-        Loading employee…
-      </p>
-    );
+    return <><RegisterBack /><RecordSkeleton label="Loading employee…" fields={4} editing={edit} /></>;
   return edit ? (
     <EmployeeForm row={value} user={user} />
   ) : (

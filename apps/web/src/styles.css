@@ -682,6 +682,28 @@ td { height: 48px; }
 .list-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; margin: 8px 0; border-radius: 8px; background: #fff1ec; color: #87362d; font-size: 14px; }
 .list-empty { background: white; border: 1px solid var(--line); border-radius: 8px; }
 .list-note { margin: 12px 0; }
+.skeleton {
+  display: block;
+  height: 14px;
+  max-width: 100%;
+  border-radius: 4px;
+  background: #173b3220;
+}
+.skeleton-name { width: 124px; }
+.skeleton-value { width: 72px; }
+.skeleton-table { table-layout: fixed; }
+.skeleton-title { width: 260px; height: 36px; }
+.skeleton-field, .skeleton-record, .session-rail-skeleton { display: grid; gap: 10px; }
+.skeleton-field { min-width: 0; }
+.skeleton-control { height: 40px; }
+.skeleton-field-label { margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.skeleton-record { padding-block: 13px; }
+.session-rail-skeleton { gap: 26px; padding: 12px; }
+.session-rail-skeleton .skeleton { background: #ffffff36; }
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton { animation: skeleton-pulse 1.4s ease-in-out 3; }
+  @keyframes skeleton-pulse { 50% { opacity: .55; } }
+}
 .employee-picker { position: relative; min-width: 0; }
 .employee-picker-label { margin-bottom: 6px; }
 .picker-control { position: relative; }
@@ -870,11 +892,12 @@ body:has(dialog[open]) { overflow: hidden; }
 .dashboard-tile-expired { background: var(--expired); color: #8c392c; }
 .dashboard-tile dt { color: inherit; }
 .dashboard-tile dd { color: inherit; font-size: 24px; }
-.tile-placeholder { display: block; margin: 8px 0 10px; width: 42px; height: 18px; background: #173b321c; border-radius: 4px; }
+.tile-placeholder { width: 42px; height: 18px; margin: 8px 0 10px; }
 .dashboard-summary + .reminder-lists { margin-top: 24px; }
 .reminder-lists h2 { padding: 0; }
 
 @media (max-width: 767px) {
+  .skeleton-control { height: 44px; }
   .partner-contacts, .dashboard-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .queue-tabs button, .workspace-content .back, .workspace-content .tabs button, .partner-history summary { min-height: 44px; }
   .responsive-records { min-width: 0 !important; }

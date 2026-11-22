@@ -8,6 +8,7 @@ import {
   type StaffAccount,
 } from "@wdms/shared";
 import { api, writeMessage, useResource } from "./api";
+import { LoadingSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
 import { Select } from "./components/ui/Select";
@@ -176,9 +177,7 @@ function Roles({ refreshAccess }: { refreshAccess: () => void }) {
             {roles.error}
           </p>
         ) : !roles.value ? (
-          <p className="state" role="status">
-            Loading role groups…
-          </p>
+          <LoadingSkeleton label="Loading role groups…"><TableSkeleton columns={["Role", "Grants", "Actions"]} /></LoadingSkeleton>
         ) : !roles.value.length ? (
           <p className="state">No role groups yet.</p>
         ) : (
@@ -349,7 +348,6 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
   const [editing, setEditing] = useState<StaffAccount | null>();
   const [notice, setNotice] = useState("");
   const canEdit = Boolean(roles.value?.length);
-  const error = accounts.error ?? roles.error;
 
   function saved(account: StaffAccount) {
     const next = [
@@ -368,7 +366,7 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
     <>
       <div className="title-row">
         <h1 tabIndex={-1} data-results-heading>Administration</h1>
-        {accounts.value && roles.value?.length && (
+        {accounts.value && canEdit && (
           <Button
             onClick={event => {
               event.currentTarget.focus();
@@ -395,15 +393,15 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
           onCancel={() => setEditing(undefined)}
         />
       )}
+      {roles.error && <p className="error" role="alert">Role choices could not be loaded. {roles.error}</p>}
+      {accounts.value && !roles.value && !roles.error && <p className="sr-only" role="status">Loading role groups…</p>}
       <section className="card" aria-label="Staff accounts">
-        {error ? (
+        {accounts.error ? (
           <p className="error" role="alert">
-            {error}
+            {accounts.error}
           </p>
-        ) : !accounts.value || !roles.value ? (
-          <p className="state" role="status">
-            Loading staff accounts…
-          </p>
+        ) : !accounts.value ? (
+          <LoadingSkeleton label="Loading staff accounts…"><TableSkeleton columns={["Username", "Role group", "Status", "Actions"]} /></LoadingSkeleton>
         ) : !accounts.value.length ? (
           <p className="state">No staff accounts yet.</p>
         ) : (

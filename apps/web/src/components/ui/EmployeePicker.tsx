@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, Search } from "lucide-react";
 import type { Employee } from "@wdms/shared";
 import { useList } from "../../api";
+import { LoadingSkeleton, Skeleton } from "./Skeleton";
 
 export function EmployeePicker({ label, activeOnly, value, invalid, errorId, onSelect }: {
   label: string;
@@ -103,7 +104,9 @@ export function EmployeePicker({ label, activeOnly, value, invalid, errorId, onS
           onPointerDown={event => event.preventDefault()} onClick={() => choose(employee)}><strong>{employee.name}</strong> <span className="code">{employee.identifier}</span></li>)}
       </ul>
       {results.error ? <div className="suggestion-status" role="alert">Employee search failed. <button type="button" onClick={results.retry}>Retry</button></div> :
-        waiting || results.updating ? <p className="suggestion-status" role="status">Searching…</p> :
+        waiting || results.updating ? <LoadingSkeleton label="Searching…">
+          <div className="suggestion-status skeleton-field"><Skeleton className="skeleton-name" /><Skeleton className="skeleton-name" /></div>
+        </LoadingSkeleton> :
           !options.length && <p className="suggestion-status" role="status">No matching employees</p>}
     </div>}
   </div>;

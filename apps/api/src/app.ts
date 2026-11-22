@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
+import { endTime, startTime, timing } from "hono/timing";
 import { z } from "zod";
 import { Prisma } from "../generated/prisma/client.ts";
 import { deploymentLinkGrants, reminderReadGrants, type Grant, type SessionUser } from "@wdms/shared";
@@ -30,15 +31,22 @@ const administrationOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-export function createApp(db: Database, clock: Clock = systemClock) {
+export function createApp(db: Database, clock: Clock = systemClock, { performanceTiming = false } = {}) {
   const app = new Hono<AppEnv>().basePath("/api");
+  if (performanceTiming) app.use("*", timing());
   app.use("*", async (c, next) => { c.header("Cache-Control", "no-store"); await next(); });
   app.use("*", bodyLimit({ maxSize: 16_384, onError: c => c.json({ error: "Request is too large." }, 413) }));
   app.post("/session", async c => {
     const input = z.object({ username: accountUsername, password: z.string().min(1).max(1024) }).parse(await jsonBody(c));
     return c.json(await signIn(c, db, input.username, input.password));
   });
-  app.use("*", async (c, next) => { c.set("user", await currentUser(c, db)); await next(); });
+  app.use("*", async (c, next) => {
+    if (performanceTiming) startTime(c, "auth");
+    try { c.set("user", await currentUser(c, db)); }
+    finally { if (performanceTiming) endTime(c, "auth"); }
+    if (performanceTiming) startTime(c, "handler");
+    await next();
+  });
   app.get("/session", c => c.json(c.get("user")));
   app.delete("/session", async c => { await signOut(c, db); return c.body(null, 204); });
   app.use("/roles/*", administrationOnly);

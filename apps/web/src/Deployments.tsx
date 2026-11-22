@@ -13,8 +13,10 @@ import { FilterChips, ListFeedback } from "./components/ui/ListFeedback";
 import { RowActions } from "./components/ui/RowActions";
 import { Select } from "./components/ui/Select";
 import { DateField } from "./components/ui/DateField";
+import { LoadingSkeleton, RecordSkeleton, Skeleton, TableSkeleton } from "./components/ui/Skeleton";
 
 const root = "/deployments";
+const deploymentColumns = ["Employee", "Business partner", "Start", "Planned end", "Final day", "Status"];
 const links = (user: SessionUser) => deploymentLinkGrants.every(grant => user.grants.includes(grant));
 const canRead = (user: SessionUser) => links(user) && user.grants.includes("deployment.view");
 type Mutation = { kind: "book" } | { kind: "edit" | "complete"; row: Deployment };
@@ -90,8 +92,10 @@ function DeploymentFilters({ values, partners, onApply }: {
   return <form onSubmit={apply} className="filter-panel-form">
     <div className="filter-panel-body stack">
       <div>
-        <label>Business partner<PartnerSelect name="partnerId" value={draft.partnerId} partners={partners.value ?? []} onChange={value => set("partnerId", value)} /></label>
-        {partners.updating && <p className="muted" role="status">Loading business partners…</p>}
+        {partners.updating && !partners.value ? <>
+          <p className="skeleton-field-label">Business partner</p>
+          <LoadingSkeleton label="Loading business partners…"><Skeleton className="skeleton-control" /></LoadingSkeleton>
+        </> : <label>Business partner<PartnerSelect name="partnerId" value={draft.partnerId} partners={partners.value ?? []} onChange={value => set("partnerId", value)} /></label>}
         {partners.error && <div className="list-feedback" role="alert">Business partner filter unavailable. <Button type="button" variant="secondary" onClick={partners.retry}>Retry</Button></div>}
       </div>
       <label>Status
@@ -129,6 +133,7 @@ function DeploymentForm({ mutation, onClose, onSave }: {
     completedOn: "",
   }));
   const partners = useList<Partner[]>(row ? null : "/partners?status=Active");
+  const loadingPartners = partners.updating && !partners.value;
   const [error, setError] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
@@ -146,7 +151,7 @@ function DeploymentForm({ mutation, onClose, onSave }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || loadingPartners) return;
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form));
     setError("");
@@ -215,9 +220,12 @@ function DeploymentForm({ mutation, onClose, onSave }: {
             onSelect={choice => { setEmployee(choice); setFields(previous => ({ ...previous, employeeId: "" })); }} />
             {problem("employeeId")}
           </div>
-          <div><label>Business partner<PartnerSelect name="partnerId" value={partner} partners={partners.value ?? []} onChange={setPartner}
-            required errorId={fields.partnerId ? "partnerId-error" : undefined} /></label>
-            {partners.updating && <p role="status">Loading business partners…</p>}
+          <div>{loadingPartners ? <>
+            <p className="skeleton-field-label">Business partner</p>
+            <LoadingSkeleton label="Loading business partners…"><Skeleton className="skeleton-control" /></LoadingSkeleton>
+            <input type="hidden" name="partnerId" value={partner} />
+          </> : <label>Business partner<PartnerSelect name="partnerId" value={partner} partners={partners.value ?? []} onChange={setPartner}
+            required errorId={fields.partnerId ? "partnerId-error" : undefined} /></label>}
             {partners.error && <div role="alert"><p>{partners.error}</p><Button type="button" variant="secondary" onClick={partners.retry}>Retry</Button></div>}
             {problem("partnerId")}
           </div>
@@ -240,7 +248,7 @@ function DeploymentForm({ mutation, onClose, onSave }: {
         </>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
-      <div className="dialog-actions"><Button type="button" variant="secondary" onClick={cancel} disabled={pending}>Cancel</Button><Button disabled={pending}>{pending ? "Saving…" : action}</Button></div>
+      <div className="dialog-actions"><Button type="button" variant="secondary" onClick={cancel} disabled={pending}>Cancel</Button><Button disabled={pending || loadingPartners}>{pending ? "Saving…" : action}</Button></div>
     </form>}
   </Dialog>;
 }
@@ -256,14 +264,17 @@ function DeploymentList({ user }: { user: SessionUser }) {
   const [selectedEmployee, setSelectedEmployee] = useState<Employee>();
   const [mutation, setMutation] = useState<Mutation>();
   const [receipt, setReceipt] = useState<{ row: Deployment; text: string }>();
+  const [filtersOpened, setFiltersOpened] = useState(false);
   const restoreAfterSave = useRef(false);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const results = useList<Deployment[]>(read ? address : null, revision);
-  const partners = useList<Partner[]>(read ? "/partners" : null);
+  const partners = useList<Partner[]>(read && filtersOpened ? "/partners" : null);
   const employeeFromUrl = useList<Employee>(read && values.employeeId && selectedEmployee?.id !== values.employeeId ? "/employees/" + values.employeeId : null);
   const employeeName = selectedEmployee?.id === values.employeeId ? selectedEmployee?.name :
     !employeeFromUrl.updating ? employeeFromUrl.value?.name : undefined;
-  const partnerName = partners.value?.find(partner => partner.id === values.partnerId)?.name;
+  const chosenPartner = partners.value?.find(partner => partner.id === values.partnerId);
+  const partnerFromUrl = useList<Partner>(read && values.partnerId && !chosenPartner ? "/partners/" + values.partnerId : null);
+  const partnerName = chosenPartner?.name ?? (partnerFromUrl.value?.id === values.partnerId ? partnerFromUrl.value?.name : undefined);
   const rows = results.value ?? [];
   useListReturn(user.accountId, root, address, !results.updating && !results.error && results.value !== undefined);
   useEffect(() => {
@@ -275,7 +286,7 @@ function DeploymentList({ user }: { user: SessionUser }) {
   const chips = [
     values.status && { key: "status", label: "Status · " + values.status },
     values.employeeId && { key: "employeeId", label: "Employee · " + (employeeName ?? (employeeFromUrl.updating ? "Loading…" : "Unavailable")) },
-    values.partnerId && { key: "partnerId", label: "Partner · " + (partnerName ?? (partners.updating ? "Loading…" : "Unavailable")) },
+    values.partnerId && { key: "partnerId", label: "Partner · " + (partnerName ?? (partnerFromUrl.updating ? "Loading…" : "Unavailable")) },
     values.from && { key: "from", label: "From · " + formatDay(values.from) },
     values.to && { key: "to", label: "Through · " + formatDay(values.to) },
   ].filter(chip => Boolean(chip)) as { key: string; label: string }[];
@@ -319,7 +330,7 @@ function DeploymentList({ user }: { user: SessionUser }) {
     {read && <>
       <div className="toolbar list-toolbar deployment-toolbar">
         <EmployeePicker label="Employee search" onSelect={item => { if (item) { setSelectedEmployee(item); filters.select("employeeId", item.id); } }} />
-        <FilterPanel count={chips.length - Number(Boolean(values.employeeId))}>{close =>
+        <FilterPanel count={chips.length - Number(Boolean(values.employeeId))} onOpen={() => setFiltersOpened(true)}>{close =>
           <DeploymentFilters values={values} partners={partners}
             onApply={draft => { filters.filter({ ...values, ...draft }); close(); }} />
         }</FilterPanel>
@@ -329,12 +340,13 @@ function DeploymentList({ user }: { user: SessionUser }) {
       <FilterChips chips={chips} remove={filters.remove} clear={clear} />
       <ListFeedback updating={results.updating} error={results.error} count={results.value?.length}
         label="deployment" filtered={Boolean(chips.length)} retry={results.retry} clear={clear} />
+      {results.updating && results.value === undefined && <TableSkeleton mobileCards
+        columns={hasRowActions ? [...deploymentColumns, ""] : deploymentColumns} />}
       {rows.length > 0 && <>
         <div className="card deployment-table">
           <table>
             <thead><tr>
-              <th scope="col">Employee</th><th scope="col">Business partner</th><th scope="col">Start</th>
-              <th scope="col">Planned end</th><th scope="col">Final day</th><th scope="col">Status</th>
+              {deploymentColumns.map(column => <th key={column} scope="col">{column}</th>)}
               {hasRowActions && <th scope="col"><span className="sr-only">Actions</span></th>}
             </tr></thead>
             <tbody>{rows.map(row => <tr key={row.id}>
@@ -365,7 +377,7 @@ function DeploymentDetail({ id, user }: { id: string; user: SessionUser }) {
 
   return <>
     <a className="back" href={back}><ArrowLeft size={16} aria-hidden="true" /> Back to deployments</a>
-    {result.error ? <div className="card state" role="alert">{result.error}</div> : !row ? <div className="card state" role="status">Loading deployment…</div> : <>
+    {result.error ? <div className="card state" role="alert">{result.error}</div> : !row ? <RecordSkeleton label="Loading deployment…" fields={7} /> : <>
       <div className="title-row"><h1 tabIndex={-1} data-results-heading>{row.employee} · {row.partner}</h1>
         <RowActions label="Deployment actions" actions={rowActions(row, user, setMutation)} /></div>
       {notice && <p className="receipt" role="status">{notice}</p>}

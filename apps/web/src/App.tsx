@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { ArrowLeftRight, Building2, CalendarClock, LayoutDashboard, Layers3, LogOut, Menu, ShieldCheck, UsersRound, X } from "lucide-react";
 import { deploymentLinkGrants, type SessionUser } from "@wdms/shared";
-import { api, ApiError, message } from "./api";
+import { api, ApiError, message, updateSessionVersion } from "./api";
 import { Button } from "./components/ui/Button";
+import { RecordSkeleton, Skeleton } from "./components/ui/Skeleton";
 import { Deployments } from "./Deployments";
 import { Partners } from "./Partners";
 import { Employees } from "./Employees";
@@ -11,6 +12,7 @@ import { Administration } from "./Roles";
 import { Dashboard } from "./Dashboard";
 import { authorizedDraft, EmployeeDraftContext, type EmployeeDraft } from "./employeeDraft";
 import { clearListMemory } from "./listReturn";
+import { navigateWorkspace, workspaceNavigationEvent } from "./workspaceNavigation";
 
 function AccessDenied() {
   return <>
@@ -69,6 +71,8 @@ export function App() {
   const submitting = useRef(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const firstDestination = useRef<HTMLAnchorElement>(null);
+  const content = useRef<HTMLElement>(null);
+  const previousPath = useRef(pathname);
 
   const refreshAccess = useCallback((initial = false) => {
     pendingAccess.current?.abort();
@@ -80,6 +84,7 @@ export function App() {
       if (previous && (previous.accountId !== next.accountId || previous.grants.some(grant => !next.grants.includes(grant)))) {
         clearListMemory(previous.accountId);
       }
+      if (previous?.accountId !== next.accountId) updateSessionVersion();
       lastAccess.current = next;
       remember(previous => authorizedDraft(previous, next));
       setUser(next);
@@ -87,6 +92,7 @@ export function App() {
     }).catch(e => {
       if (controller.signal.aborted) return;
       if (e instanceof ApiError && e.status === 401) {
+        updateSessionVersion();
         clearListMemory();
         lastAccess.current = undefined;
         setUser(null);
@@ -101,6 +107,7 @@ export function App() {
     const refresh = () => refreshAccess();
     const expire = () => {
       pendingAccess.current?.abort();
+      updateSessionVersion();
       clearListMemory();
       lastAccess.current = undefined;
       setUser(null);
@@ -112,21 +119,30 @@ export function App() {
     const restorePath = () => { setPathname(location.pathname); setMenuOpen(false); };
     const restoreSession = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
+      updateSessionVersion();
       setUser(undefined);
       refreshAccess(true);
     };
     window.addEventListener("access-denied", refresh);
     window.addEventListener("session-expired", expire);
     window.addEventListener("popstate", restorePath);
+    window.addEventListener(workspaceNavigationEvent, restorePath);
     window.addEventListener("pageshow", restoreSession);
     return () => {
       pendingAccess.current?.abort();
       window.removeEventListener("access-denied", refresh);
       window.removeEventListener("session-expired", expire);
       window.removeEventListener("popstate", restorePath);
+      window.removeEventListener(workspaceNavigationEvent, restorePath);
       window.removeEventListener("pageshow", restoreSession);
     };
   }, [refreshAccess]);
+
+  useLayoutEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    content.current?.focus({ preventScroll: true });
+  }, [pathname]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -163,6 +179,7 @@ export function App() {
       }
       remember(previous => authorizedDraft(previous, signedIn));
       lastAccess.current = signedIn;
+      updateSessionVersion();
       setShowPassword(false);
       setUser(signedIn);
     } catch (e) {
@@ -184,12 +201,14 @@ export function App() {
     setError("");
     try {
       await api("/session", "DELETE");
+      updateSessionVersion();
       remember(undefined);
       clearListMemory();
       setUser(null);
       window.location.replace("/");
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
+        updateSessionVersion();
         remember(undefined);
         clearListMemory();
         setUser(null);
@@ -200,12 +219,18 @@ export function App() {
     }
   }
 
-  if (user === undefined) return <main className="session-check">
-    <div className="card state">
-      {error ? <><p role="alert">{error}</p><Button onClick={() => refreshAccess(true)}>Retry</Button></> :
-        <p role="status">Checking session…</p>}
-    </div>
-  </main>;
+  if (user === undefined) return error ? <main className="session-check">
+    <div className="card state"><p role="alert">{error}</p><Button onClick={() => refreshAccess(true)}>Retry</Button></div>
+  </main> : <div className="workspace">
+    <header className="compact-header"><Brand /></header>
+    <aside className="workspace-rail" aria-hidden="true">
+      <Brand />
+      <div className="session-rail-skeleton">
+        <Skeleton className="skeleton-name" /><Skeleton className="skeleton-name" /><Skeleton className="skeleton-name" />
+      </div>
+    </aside>
+    <main className="workspace-content"><RecordSkeleton label="Checking session…" fields={4} /></main>
+  </div>;
 
   if (user === null) return <main className="signin-layout">
     <div className="signin-brand"><Brand /><p>Workforce<br />Deployment<br />System</p><Layers3 className="signin-mark" strokeWidth={0.45} aria-hidden="true" /></div>
@@ -233,6 +258,18 @@ export function App() {
   const selected = modules.find(module => module.area === (area === "roles" ? "users" : area));
   const pageLabel = selected?.label ?? "Staff workspace";
 
+  const navigate = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+    if (!link || link.hasAttribute("download") || (link.target && link.target.toLowerCase() !== "_self")) return;
+    const url = new URL(link.href);
+    if (url.origin !== location.origin || url.hash || (url.pathname !== "/" && !allowedAddress(user, url.pathname))) return;
+    event.preventDefault();
+    if (pathname === url.pathname) content.current?.focus({ preventScroll: true });
+    setMenuOpen(false);
+    navigateWorkspace(url.pathname + url.search);
+  };
+
   function staffPage(staff: SessionUser) {
     if (path === "/") return <>
       <h1 tabIndex={-1}>Staff workspace</h1>
@@ -259,7 +296,7 @@ export function App() {
     }
   }
 
-  return <div className="workspace">
+  return <div className="workspace" onClick={navigate}>
     <a className="skip-link" href="#workspace-content">Skip to content</a>
     <header className="compact-header">
       <strong>{pageLabel}</strong>
@@ -280,7 +317,7 @@ export function App() {
         <div><strong>{user.username}</strong><button type="button" onClick={logout} disabled={busy}><LogOut size={14} aria-hidden="true" /> Sign out</button></div>
       </div>
     </aside>
-    <main id="workspace-content" tabIndex={-1} className="workspace-content">
+    <main id="workspace-content" ref={content} tabIndex={-1} className="workspace-content">
       <p className="breadcrumb">Workspace / {pageLabel}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <Fragment key={user.accountId + ":" + user.grants.join(",") + ":" + path}>{staffPage(user)}</Fragment>
