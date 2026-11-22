@@ -2,7 +2,12 @@
   "name": "@wdms/web",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "test": "node --test tests/*.test.ts" },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test tests/*.test.ts",
+    "test:browser": "pnpm run build && node --test tests/*.browser.ts"
+  },
   "dependencies": {
     "@wdms/shared": "workspace:*",
     "react": "19.2.4",
@@ -16,6 +21,7 @@
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "vite": "7.3.5",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "playwright": "1.62.1"
   }
 }

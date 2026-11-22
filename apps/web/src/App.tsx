@@ -74,6 +74,11 @@ export function App() {
   const content = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
 
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    menuTrigger.current?.focus({ preventScroll: true });
+  }, []);
+
   const refreshAccess = useCallback((initial = false) => {
     pendingAccess.current?.abort();
     const controller = new AbortController();
@@ -149,8 +154,7 @@ export function App() {
     firstDestination.current?.focus();
     function dismiss(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      setMenuOpen(false);
-      menuTrigger.current?.focus();
+      closeMenu();
     }
     const desktop = matchMedia("(min-width: 768px)");
     const resize = () => { if (desktop.matches) setMenuOpen(false); };
@@ -160,7 +164,7 @@ export function App() {
       window.removeEventListener("keydown", dismiss);
       desktop.removeEventListener("change", resize);
     };
-  }, [menuOpen]);
+  }, [menuOpen, closeMenu]);
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -300,8 +304,8 @@ export function App() {
     <a className="skip-link" href="#workspace-content">Skip to content</a>
     <header className="compact-header">
       <strong>{pageLabel}</strong>
-      <button ref={menuTrigger} type="button" className="icon-button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={() => setMenuOpen(value => !value)}>
-        {menuOpen ? <X size={21} /> : <Menu size={21} />}
+      <button ref={menuTrigger} type="button" className="icon-button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="workspace-navigation" onClick={menuOpen ? closeMenu : () => setMenuOpen(true)}>
+        {menuOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
       </button>
     </header>
     <aside id="workspace-navigation" className={"workspace-rail" + (menuOpen ? " is-open" : "")}>

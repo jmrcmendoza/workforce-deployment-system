@@ -76,7 +76,7 @@ export function ReminderLists({ revision = 0, showQueue = false, onSnapshot }: {
         <option value="expiring">Expiring soon</option><option value="expired">Expired</option>
       </Select>}
       <label className="search"><span className="sr-only">Search employee name or identifier</span><Search aria-hidden="true" size={17} />
-        <input name="q" type="search" placeholder="Search employee name or identifier" maxLength={200} value={filters.search}
+        <input name="q" type="search" placeholder="Search name or identifier" maxLength={200} value={filters.search}
           onChange={event => filters.typeSearch(event.target.value)} />
       </label>
       {partners.updating && !partners.value ? <div className="toolbar-select toolbar-select-partner">
@@ -106,7 +106,7 @@ export function ReminderLists({ revision = 0, showQueue = false, onSnapshot }: {
         <thead><tr><th scope="col">Employee</th><th scope="col">Business partner</th><th scope="col">Planned end</th>
           <th scope="col">{overdueRows ? "Time overdue" : "Time remaining"}</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.deploymentId}>
-          <td data-label="Employee"><a className="person" href={"/employees/" + row.employeeId}>{row.employeeName}</a> <span className="code">· {row.employeeIdentifier}</span></td>
+          <td data-label="Employee"><div><a className="person" href={"/employees/" + row.employeeId}>{row.employeeName}</a> <span className="code">· {row.employeeIdentifier}</span></div></td>
           <td data-label="Business partner"><a className="person" href={"/partners/" + row.partnerId}>{row.partnerName}</a></td>
           <td data-label="Planned end"><time dateTime={row.end}>{formatDay(row.end)}</time></td>
           <td data-label={overdueRows ? "Time overdue" : "Time remaining"}>{row.daysRemaining === 0 ? "Due today" :

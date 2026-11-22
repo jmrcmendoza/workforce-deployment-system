@@ -20,7 +20,7 @@ export function Dashboard({ user }: { user: SessionUser }) {
   const stale = lastCheck && value && officeDay(lastCheck) < value.asOf;
   const hasFollowUp = canViewReminders(user);
   return <>
-    <div className="title-row">
+    <div className="title-row dashboard-heading">
       <h1 tabIndex={-1} data-results-heading>Dashboard</h1>
       {value && <p className="muted"><time dateTime={value.asOf}>{formatDay(value.asOf)}</time> · Manila office</p>}
     </div>

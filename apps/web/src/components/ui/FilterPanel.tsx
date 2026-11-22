@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { Button } from "./Button";
+import { fitVisualViewport } from "./visualViewport";
 
 export function FilterPanel({ count, onOpen, children }: {
   count: number;
@@ -18,22 +19,11 @@ export function FilterPanel({ count, onOpen, children }: {
 
   useLayoutEffect(() => {
     if (!open) return;
-    const node = panel.current!;
-    const viewport = window.visualViewport;
-    function resize() {
-      if (viewport) {
-        node.style.setProperty("--filter-panel-height", viewport.height + "px");
-        node.style.setProperty("--filter-panel-top", viewport.offsetTop + "px");
-      }
-    }
-    resize();
+    const stopFitting = fitVisualViewport(panel.current!);
     heading.current?.focus({ preventScroll: true });
-    viewport?.addEventListener("resize", resize);
-    viewport?.addEventListener("scroll", resize);
     window.addEventListener("popstate", close);
     return () => {
-      viewport?.removeEventListener("resize", resize);
-      viewport?.removeEventListener("scroll", resize);
+      stopFitting?.();
       window.removeEventListener("popstate", close);
     };
   }, [open]);

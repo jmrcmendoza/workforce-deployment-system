@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "./Button";
+import { fitVisualViewport } from "./visualViewport";
 
 function formValues(dialog: HTMLDialogElement) {
   const form = dialog.querySelector("form");
@@ -29,12 +30,9 @@ export function Dialog({ title, description, wide, pending, dirty = true, formRe
     const node = dialog.current!;
     origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     node.showModal();
-    const viewport = window.visualViewport;
-    const resize = () => { if (viewport) node.style.setProperty("--dialog-height", viewport.height + "px"); };
-    viewport?.addEventListener("resize", resize);
-    resize();
+    const stopFitting = fitVisualViewport(node);
     return () => {
-      viewport?.removeEventListener("resize", resize);
+      stopFitting?.();
       node.close();
       const target = origin.current;
       if (target?.isConnected && target !== document.body && !target.matches(":disabled") && target.getClientRects().length) target.focus();

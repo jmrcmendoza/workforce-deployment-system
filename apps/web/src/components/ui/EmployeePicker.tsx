@@ -92,7 +92,7 @@ export function EmployeePicker({ label, activeOnly, value, invalid, errorId, onS
         onKeyDown={handleKey} />
       {activeOnly && <button type="button" className="picker-toggle" tabIndex={-1}
         aria-label={expanded ? "Hide employee options" : "Show employee options"} aria-expanded={expanded}
-        aria-controls={expanded ? id + "-options" : undefined} onPointerDown={event => event.preventDefault()}
+        aria-controls={expanded ? id + "-options" : undefined} onMouseDown={event => event.preventDefault()}
         onClick={() => { input.current?.focus(); setIndex(-1); setOpen(!expanded); }}>
         <ChevronDown size={16} aria-hidden="true" />
       </button>}
@@ -101,7 +101,7 @@ export function EmployeePicker({ label, activeOnly, value, invalid, errorId, onS
     {expanded && <div className="suggestions">
       <ul id={id + "-options"} role="listbox" aria-label="Employees">
         {options.map((employee, option) => <li key={employee.id} id={id + "-" + option} role="option" aria-selected={index === option}
-          onPointerDown={event => event.preventDefault()} onClick={() => choose(employee)}><strong>{employee.name}</strong> <span className="code">{employee.identifier}</span></li>)}
+          onMouseDown={event => event.preventDefault()} onClick={() => choose(employee)}><strong>{employee.name}</strong> <span className="code">{employee.identifier}</span></li>)}
       </ul>
       {results.error ? <div className="suggestion-status" role="alert">Employee search failed. <button type="button" onClick={results.retry}>Retry</button></div> :
         waiting || results.updating ? <LoadingSkeleton label="Searching…">

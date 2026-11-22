@@ -43,9 +43,11 @@ export function DateField({
       const top = viewport?.offsetTop ?? 0;
       const left = viewport?.offsetLeft ?? 0;
       const bottom = top + (viewport?.height ?? window.innerHeight);
-      const right = left + (viewport?.width ?? window.innerWidth);
+      const viewportWidth = viewport?.width ?? window.innerWidth;
+      const right = left + viewportWidth;
       const below = bottom - rect.bottom - 2 * gap;
       const above = rect.top - top - 2 * gap;
+      popup.style.maxWidth = Math.max(0, viewportWidth - 2 * gap) + "px";
       const height = popup.scrollHeight + 2;
       const width = popup.offsetWidth;
       const availableHeight = Math.max(0, bottom - top - 2 * gap);

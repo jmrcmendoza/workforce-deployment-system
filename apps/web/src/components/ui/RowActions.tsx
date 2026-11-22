@@ -9,7 +9,45 @@ export function RowActions({ label, actions }: {
   const menu = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (open) menu.current?.querySelector("button")?.focus();
+    if (!open || !trigger.current || !menu.current) return;
+    const anchor = trigger.current;
+    const panel = menu.current;
+    const viewport = window.visualViewport;
+    const gap = 4;
+
+    function place() {
+      const rect = anchor.getBoundingClientRect();
+      const top = viewport?.offsetTop ?? 0;
+      const left = viewport?.offsetLeft ?? 0;
+      const height = viewport?.height ?? window.innerHeight;
+      const width = viewport?.width ?? window.innerWidth;
+      if (rect.bottom <= top || rect.top >= top + height || rect.right <= left || rect.left >= left + width) {
+        setOpen(false);
+        return;
+      }
+      const above = Math.max(0, rect.top - top - 2 * gap);
+      const below = Math.max(0, top + height - rect.bottom - 2 * gap);
+      panel.style.maxWidth = `${Math.max(0, width - 2 * gap)}px`;
+      const fitsBelow = below >= panel.scrollHeight || below >= above;
+      panel.style.maxHeight = `${fitsBelow ? below : above}px`;
+      const x = Math.max(left + gap, Math.min(rect.right, left + width - gap) - panel.offsetWidth);
+      const y = fitsBelow ? rect.bottom + gap : rect.top - panel.offsetHeight - gap;
+      panel.style.left = `${x}px`;
+      panel.style.top = `${Math.max(top + gap, y)}px`;
+    }
+
+    place();
+    panel.querySelector("button")?.focus({ preventScroll: true });
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+    };
   }, [open]);
 
   function close() {
