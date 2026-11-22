@@ -2,9 +2,11 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
   allGrants,
+  initialAdminUsername,
   isGrant,
   resolveGrants,
   roleTemplateLabels,
+  staffPasswordEditGrant,
   type Grant,
   type RoleGroup,
   type StaffAccount,
@@ -45,6 +47,7 @@ export const roleChanges = z.object({ grants }).strict();
 
 export const accountUsername = z.string().trim().min(1).max(128);
 export const accountPassword = z.string().min(12).max(1024);
+export const accountPasswordChange = z.object({ password: accountPassword }).strict();
 export const newAccount = z
   .object({ username: accountUsername, password: accountPassword, roleName })
   .strict();
@@ -69,6 +72,13 @@ export async function listRoles(db: Database): Promise<RoleGroup[]> {
     name: role.name,
     grants: resolveGrants(role.grants),
   }));
+}
+
+export function updateRole(db: Database, name: string, data: z.output<typeof roleChanges>) {
+  const grants = name === "administrator"
+    ? resolveGrants([...data.grants, staffPasswordEditGrant])
+    : data.grants;
+  return db.role.update({ where: { name }, data: { grants } });
 }
 
 export function listAccounts(db: Database): Promise<StaffAccount[]> {
@@ -96,6 +106,12 @@ export function updateAccount(
   data: z.output<typeof accountChanges>,
 ): Promise<StaffAccount> {
   return db.$transaction(async (tx) => {
+    if (data.roleName !== undefined) {
+      const target = await tx.account.findUniqueOrThrow({ where: { id }, select: { username: true } });
+      if (target.username === initialAdminUsername) {
+        throw new HTTPException(409, { message: "The built-in admin account’s role cannot be changed." });
+      }
+    }
     const account = await tx.account.update({
       where: { id },
       data,
@@ -104,6 +120,18 @@ export function updateAccount(
     if (data.active === false)
       await tx.session.deleteMany({ where: { accountId: id } });
     return account;
+  });
+}
+
+export async function updateAccountPassword(db: Database, id: string, password: string) {
+  const account = await db.account.findUniqueOrThrow({ where: { id }, select: { username: true } });
+  if (account.username === initialAdminUsername) {
+    throw new HTTPException(409, { message: "The built-in admin account’s password cannot be changed." });
+  }
+  const passwordHash = await hashPassword(password);
+  await db.$transaction(async (tx) => {
+    await tx.account.update({ where: { id }, data: { passwordHash }, select: { id: true } });
+    await tx.session.deleteMany({ where: { accountId: id } });
   });
 }
 

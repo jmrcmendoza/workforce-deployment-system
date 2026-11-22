@@ -1,17 +1,18 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import { endTime, startTime, timing } from "hono/timing";
 import { z } from "zod";
 import { Prisma } from "../generated/prisma/client.ts";
-import { deploymentLinkGrants, reminderReadGrants, type Grant, type SessionUser } from "@wdms/shared";
+import { deploymentLinkGrants, reminderReadGrants, staffPasswordEditGrant, type Grant, type SessionUser } from "@wdms/shared";
 import type { Database } from "./db.ts";
 import { assignmentHistory, changes, fields, filters, listEmployees, statusChange, updateEmployee } from "./employees.ts";
 import { partnerFields, partnerChanges, updatePartner, partnerRoster } from "./partners.ts";
 import { booking, editBooking, completion, deploymentFilters, listDeployments, createDeployment, changeDeployment, serializeDeployment } from "./deployments.ts";
 import { currentUser, signIn, signOut } from "./session.ts";
 import { getReminderSettings, listReminders, reminderQuery, reminderSettings, systemClock, updateReminderSettings, type Clock } from "./expiration.ts";
-import { accountChanges, accountUsername, createAccount, listAccounts, listRoles, newAccount, newRole, roleChanges, updateAccount } from "./roles.ts";
+import { accountChanges, accountPasswordChange, accountUsername, createAccount, listAccounts, listRoles, newAccount, newRole, roleChanges, updateAccount, updateAccountPassword, updateRole } from "./roles.ts";
 import { readDashboard } from "./dashboard.ts";
 
 async function jsonBody(c: Context) {
@@ -55,13 +56,20 @@ export function createApp(db: Database, clock: Clock = systemClock, { performanc
   app.post("/roles", async c => c.json(await db.role.create({ data: newRole.parse(await jsonBody(c)) }), 201));
   app.patch("/roles/:name", async c => {
     const data = roleChanges.parse(await jsonBody(c));
-    return c.json(await db.role.update({ where: { name: c.req.param("name") }, data }));
+    return c.json(await updateRole(db, c.req.param("name"), data));
   });
   app.get("/users", async c => c.json(await listAccounts(db)));
   app.post("/users", async c => c.json(await createAccount(db, newAccount.parse(await jsonBody(c))), 201));
   app.patch("/users/:id", async c => {
     const id = uuid.parse(c.req.param("id"));
     return c.json(await updateAccount(db, id, accountChanges.parse(await jsonBody(c))));
+  });
+  app.patch("/users/:id/password", async c => {
+    requireGrant(c.get("user"), staffPasswordEditGrant);
+    const id = uuid.parse(c.req.param("id"));
+    const { password } = accountPasswordChange.parse(await jsonBody(c));
+    await updateAccountPassword(db, id, password);
+    return c.body(null, 204);
   });
   app.get("/dashboard", async c => {
     requireGrant(c.get("user"), "dashboard.view");
@@ -205,7 +213,8 @@ export function createApp(db: Database, clock: Clock = systemClock, { performanc
         return c.json({ error: `${label} not found.` }, 404);
       }
     }
-    console.error(err);
+    if (routePath(c) === "/api/users/:id/password") console.error("Staff password change failed.");
+    else console.error(err);
     return c.json({ error: "The request could not be completed." }, 500);
   });
   return app;

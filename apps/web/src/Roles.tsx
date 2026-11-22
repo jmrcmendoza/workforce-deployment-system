@@ -2,15 +2,19 @@ import { useRef, useState, type FormEvent } from "react";
 import {
   allGrants,
   grantCatalogue,
+  initialAdminUsername,
   roleTemplateLabels,
+  staffPasswordEditGrant,
   type Grant,
   type RoleGroup,
+  type SessionUser,
   type StaffAccount,
 } from "@wdms/shared";
-import { api, writeMessage, useResource } from "./api";
+import { api, ApiError, writeMessage, useResource } from "./api";
 import { LoadingSkeleton, TableSkeleton } from "./components/ui/Skeleton";
 import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
+import { PasswordField } from "./components/ui/PasswordField";
 import { Select } from "./components/ui/Select";
 
 function roleLabel(name: string) {
@@ -25,6 +29,7 @@ const actionLabels: Partial<Record<Grant, string>> = {
   "deployment.manage": "Complete deployments",
   "monitoring.manage": "Configure reminders",
   "administration.manage": "Manage accounts and roles",
+  [staffPasswordEditGrant]: "Edit staff passwords",
 };
 
 function grantLabel(grant: Grant) {
@@ -46,6 +51,7 @@ function RoleForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
+  const requiredGrant = role?.name === "administrator" ? staffPasswordEditGrant : undefined;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,7 +100,8 @@ function RoleForm({
                 <input
                   type="checkbox"
                   name={grant}
-                  defaultChecked={role?.grants.includes(grant)}
+                  defaultChecked={grant === requiredGrant || role?.grants.includes(grant)}
+                  disabled={grant === requiredGrant}
                 />
                 {grantLabel(grant)}
               </label>
@@ -234,15 +241,16 @@ function AccountForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
+  const roleLocked = account?.username === initialAdminUsername;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
     const data = new FormData(event.currentTarget);
-    const roleName = String(data.get("roleName"));
+    const roleName = data.get("roleName");
     const active = data.has("active");
     const changes = {
-      ...(roleName !== account?.roleName && { roleName }),
+      ...(!roleLocked && roleName !== account?.roleName && { roleName }),
       ...(active !== account?.active && { active }),
     };
     if (account && Object.keys(changes).length === 0) return onCancel();
@@ -283,23 +291,14 @@ function AccountForm({
                 disabled={busy}
               />
             </label>
-            <label>
-              Password
-              <input
-                name="password"
-                aria-describedby="account-password-help"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={12}
-                maxLength={1024}
-                disabled={busy}
-              />
-              <small id="account-password-help">Use at least 12 characters.</small>
-            </label>
+            <PasswordField label="Password" autoComplete="new-password" minLength={12}
+              help="Use at least 12 characters." disabled={busy} />
           </>
         )}
-        <label>
+        {roleLocked ? <dl>
+          <dt>Role group</dt>
+          <dd>{roleLabel(account.roleName)}</dd>
+        </dl> : <label>
           Role group
           <Select
             name="roleName"
@@ -316,7 +315,7 @@ function AccountForm({
               </option>
             ))}
           </Select>
-        </label>
+        </label>}
         {account && (
           <label className="check-control">
             <input
@@ -342,12 +341,66 @@ function AccountForm({
   );
 }
 
-function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
+function ChangePasswordAction({ account, onSave }: {
+  account: StaffAccount;
+  onSave: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submitting = useRef(false);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current) return;
+    const password = new FormData(event.currentTarget).get("password");
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await api<void>(`/users/${account.id}/password`, "PATCH", { password });
+      setOpen(false);
+      onSave();
+    } catch (e) {
+      setError(e instanceof ApiError && e.status < 500
+        ? e.message
+        : "The password change could not be confirmed.");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <Button type="button" variant="secondary" aria-label={`Change password for ${account.username}`}
+      onClick={event => {
+        event.currentTarget.focus();
+        setError("");
+        setOpen(true);
+      }}>Change password</Button>
+    {open && <Dialog title="Change password" description={account.username} pending={busy} onClose={() => setOpen(false)}>
+      {cancel => <form className="dialog-form" onSubmit={save}>
+        <div className="dialog-body stack">
+          <PasswordField label="New password" autoComplete="new-password" minLength={12}
+            help="Use at least 12 characters." disabled={busy} />
+          {error && <p className="error" role="alert">{error}</p>}
+        </div>
+        <div className="dialog-actions">
+          <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>Cancel</Button>
+          <Button disabled={busy}>{busy ? "Saving…" : "Change password"}</Button>
+        </div>
+      </form>}
+    </Dialog>}
+  </>;
+}
+
+function Accounts({ user, refreshAccess }: { user: SessionUser; refreshAccess: () => void }) {
   const accounts = useResource<StaffAccount[]>("/users");
   const roles = useResource<RoleGroup[]>("/roles");
   const [editing, setEditing] = useState<StaffAccount | null>();
   const [notice, setNotice] = useState("");
   const canEdit = Boolean(roles.value?.length);
+  const canChangePassword = user.grants.includes(staffPasswordEditGrant);
 
   function saved(account: StaffAccount) {
     const next = [
@@ -428,19 +481,27 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
                       </span>
                     </td>
                     <td data-label="Actions">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={!canEdit}
-                        aria-label={`Edit ${account.username}`}
-                        onClick={event => {
-                          event.currentTarget.focus();
-                          setNotice("");
-                          setEditing(account);
-                        }}
-                      >
-                        Edit
-                      </Button>
+                      <div className="admin-account-actions">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={!canEdit}
+                          aria-label={`Edit ${account.username}`}
+                          onClick={event => {
+                            event.currentTarget.focus();
+                            setNotice("");
+                            setEditing(account);
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        {canChangePassword && account.username !== initialAdminUsername && (
+                          <ChangePasswordAction account={account} onSave={() => {
+                            setNotice(`Password changed for ${account.username}.`);
+                            if (account.id === user.accountId) refreshAccess();
+                          }} />
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -455,10 +516,12 @@ function Accounts({ refreshAccess }: { refreshAccess: () => void }) {
 
 export function Administration({
   page,
+  user,
   refreshAccess,
 }: {
   page: "users" | "roles";
+  user: SessionUser;
   refreshAccess: () => void;
 }) {
-  return page === "users" ? <Accounts refreshAccess={refreshAccess} /> : <Roles refreshAccess={refreshAccess} />;
+  return page === "users" ? <Accounts user={user} refreshAccess={refreshAccess} /> : <Roles refreshAccess={refreshAccess} />;
 }

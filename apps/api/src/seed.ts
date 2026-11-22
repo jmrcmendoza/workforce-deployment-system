@@ -1,9 +1,10 @@
+import { initialAdminUsername } from "@wdms/shared";
 import { newAccount, provisionAccount } from "./roles.ts";
 
 const password = process.env.INITIAL_ADMIN_PASSWORD;
 if (password !== undefined) {
   const input = newAccount.safeParse({
-    username: "admin",
+    username: initialAdminUsername,
     password,
     roleName: "administrator",
   });

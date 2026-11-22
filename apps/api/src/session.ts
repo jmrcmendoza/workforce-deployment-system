@@ -29,10 +29,11 @@ export async function signIn(c: Context, db: Database, username: string, passwor
   const token = randomBytes(32).toString("hex");
   const seconds = 8 * 60 * 60;
   const user = await db.$transaction(async tx => {
-    // Serialize session issuance with deactivation and its session cleanup.
+    // Serialize session issuance with deactivation and password changes.
     const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Account" WHERE id = ${account.id}::uuid AND active FOR SHARE`;
     if (!active.length) throw invalidCredentials();
     const current = await tx.account.findUniqueOrThrow({ where: { id: account.id }, include: { role: true } });
+    if (current.passwordHash !== account.passwordHash) throw invalidCredentials();
     await tx.session.create({ data: {
       digest: digest(token), accountId: current.id, expiresAt: new Date(Date.now() + seconds * 1000),
     } });

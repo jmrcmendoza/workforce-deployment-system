@@ -1,13 +1,16 @@
 export const statuses = ["Active", "Inactive"] as const;
 export type EmployeeStatus = typeof statuses[number];
 
+export const initialAdminUsername = "admin";
+export const staffPasswordEditGrant = "administration.password.edit";
+
 export const grantCatalogue = {
   Employees: ["employee.view", "employee.create", "employee.edit", "employee.manage"],
   "Business partners": ["partner.view", "partner.create", "partner.edit", "partner.manage"],
   Deployments: ["deployment.view", "deployment.create", "deployment.edit", "deployment.manage"],
   "Contract expiration": ["monitoring.view", "monitoring.manage"],
   Dashboard: ["dashboard.view"],
-  Administration: ["administration.manage"],
+  Administration: ["administration.manage", staffPasswordEditGrant],
 } as const;
 export const employeeGrants = [...grantCatalogue.Employees, "deployment.view"] as const;
 export const partnerGrants = grantCatalogue["Business partners"];

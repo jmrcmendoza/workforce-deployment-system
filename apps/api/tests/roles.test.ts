@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import { allGrants, resolveGrants } from "@wdms/shared";
+import { initialAdminUsername, resolveGrants, staffPasswordEditGrant } from "@wdms/shared";
 import { createApp } from "../src/app.ts";
 import { connect } from "../src/db.ts";
 import { millisecondsPerDay, officeDate } from "../src/deployment-dates.ts";
@@ -120,9 +120,12 @@ test(
   async (t) => {
     const { db, prefix } = fixture(t);
     const password = randomUUID();
-    const previousAdmin = allGrants.filter(
-      (grant) => grant !== "dashboard.view" && grant !== "administration.manage",
-    );
+    const previousAdmin = [
+      "employee.view", "employee.create", "employee.edit", "employee.manage",
+      "partner.view", "partner.create", "partner.edit", "partner.manage",
+      "deployment.view", "deployment.create", "deployment.edit", "deployment.manage",
+      "monitoring.view", "monitoring.manage",
+    ];
     const previousHr = previousAdmin.filter((grant) => grant !== "monitoring.manage");
     const legacyViewer = ["partner.view"];
     const migration = readFileSync(
@@ -144,6 +147,10 @@ test(
         "../prisma/migrations/20261121070000_remove_unused_role_defaults/migration.sql",
         import.meta.url,
       ),
+      "utf8",
+    );
+    const passwordGrantMigration = readFileSync(
+      new URL("../prisma/migrations/20261122100000_staff_password_edit_grant/migration.sql", import.meta.url),
       "utf8",
     );
     const rollback = new Error("Roll back template fixtures");
@@ -182,6 +189,8 @@ test(
         await tx.$executeRawUnsafe(migration);
         await tx.$executeRawUnsafe(seedMigration);
         await tx.$executeRawUnsafe(retireMigration);
+        await tx.$executeRawUnsafe(passwordGrantMigration);
+        await tx.$executeRawUnsafe(passwordGrantMigration);
         await initializeRoleTemplates(tx);
         const readGrants = async (name: string) =>
           (await tx.role.findUniqueOrThrow({ where: { name } })).grants;
@@ -189,6 +198,7 @@ test(
           resolveGrants(await readGrants("administrator")),
           resolveGrants(roleTemplates.administrator),
         );
+        assert.equal((await readGrants("administrator")).filter(grant => grant === staffPasswordEditGrant).length, 1);
         assert.deepEqual(resolveGrants(await readGrants("hr")), resolveGrants(roleTemplates.hr));
         assert.deepEqual(await readGrants("viewer"), legacyViewer);
         assert.deepEqual(
@@ -213,10 +223,14 @@ test(
           where: { name: "hr" },
           data: { grants: ["employee.view"] },
         });
+        const customAdminGrants = ["administration.manage", "partner.view"];
+        await tx.role.update({ where: { name: "administrator" }, data: { grants: customAdminGrants } });
         await tx.$executeRawUnsafe(migration);
         await tx.$executeRawUnsafe(seedMigration);
         await tx.$executeRawUnsafe(retireMigration);
+        await tx.$executeRawUnsafe(passwordGrantMigration);
         assert.equal((await initializeRoleTemplates(tx)).count, 0);
+        assert.deepEqual(await readGrants("administrator"), [...customAdminGrants, staffPasswordEditGrant]);
         assert.deepEqual(await readGrants("hr"), ["employee.view"]);
         assert.deepEqual(await readGrants("viewer"), stockViewer);
         assert.equal(
@@ -348,6 +362,153 @@ test(
     await login(username, password);
   },
 );
+
+test("staff password grants and writes protect the built-in admin account", integration, async (t) => {
+  const { db, app, prefix, signIn, login } = fixture(t);
+  const password = "twelve-chars";
+  const replacement = randomUUID().padEnd(1024, "a");
+  const passwordHash = await hashPassword(password);
+  const existingAdmin = await db.account.findUnique({ where: { username: initialAdminUsername } });
+  const builtIn = existingAdmin ?? await db.account.create({
+    data: { username: initialAdminUsername, passwordHash, roleName: "administrator" },
+  });
+
+  try {
+    const builtInSession = existingAdmin ? undefined : await login(builtIn.username, password);
+    const operator = await db.account.create({
+      data: { username: `${prefix}-operator`, passwordHash, roleName: "administrator" },
+    });
+    const admin = await login(operator.username, password);
+    assert.ok(admin.user.grants.includes(staffPasswordEditGrant));
+
+    const role = await db.role.findUniqueOrThrow({ where: { name: "administrator" } });
+    const editedRole = await admin.request("/roles/administrator", "PATCH", {
+      grants: role.grants.filter(grant => grant !== staffPasswordEditGrant),
+    });
+    assert.equal(editedRole.status, 200);
+    assert.deepEqual((await editedRole.json()).grants, resolveGrants(role.grants));
+
+    const accountPath = `/users/${builtIn.id}`;
+    for (const roleName of [builtIn.roleName, "hr"]) {
+      assert.equal((await admin.request(accountPath, "PATCH", { roleName, active: !builtIn.active })).status, 409);
+    }
+    assert.equal((await admin.request(`${accountPath}/password`, "PATCH", { password: replacement })).status, 409);
+    assert.deepEqual(await db.account.findUniqueOrThrow({ where: { id: builtIn.id } }), builtIn);
+    if (builtInSession) {
+      assert.equal((await builtInSession.request("/session")).status, 200);
+      assert.equal((await signIn(builtIn.username, replacement)).status, 401);
+    }
+
+    const staff = await db.account.create({
+      data: { username: `${prefix}-staff-admin`, passwordHash, roleName: "administrator" },
+    });
+    const activeStaff = await login(staff.username, password);
+    const path = `/users/${staff.id}/password`;
+    assert.equal((await app.request(`/api${path}`, { method: "PATCH" })).status, 401);
+
+    async function customOperator(label: string, grants: string[]) {
+      const username = `${prefix}-${label}`;
+      const created = await admin.request("/roles", "POST", { name: username, grants });
+      assert.equal(created.status, 201);
+      await db.account.create({ data: { username, passwordHash, roleName: username } });
+      return login(username, password);
+    }
+
+    const manageOnly = await customOperator("manage-only", ["administration.manage"]);
+    const passwordOnly = await customOperator("password-only", [staffPasswordEditGrant]);
+    const delegated = await customOperator("delegated", ["administration.manage", staffPasswordEditGrant]);
+    for (const caller of [manageOnly, passwordOnly]) {
+      assert.equal((await caller.request(path, "PATCH", { password: replacement })).status, 403);
+    }
+    for (const body of [{ password: "short" }, { password: "a".repeat(1025) }, { password: replacement, active: false }]) {
+      const response = await delegated.request(path, "PATCH", body);
+      assert.equal(response.status, 400);
+      assert.ok(!(await response.text()).includes(body.password));
+    }
+    assert.equal((await delegated.request("/users/not-a-uuid/password", "PATCH", { password: replacement })).status, 400);
+    assert.equal((await delegated.request(`/users/${randomUUID()}/password`, "PATCH", { password: replacement })).status, 404);
+    assert.equal((await admin.request(`/users/${staff.id}`, "PATCH", { password: replacement })).status, 400);
+    assert.equal((await activeStaff.request("/session")).status, 200);
+    await login(staff.username, password);
+
+    const updated = await delegated.request(path, "PATCH", { password: replacement });
+    assert.equal(updated.status, 204);
+    assert.equal(await updated.text(), "");
+    assert.equal((await activeStaff.request("/session")).status, 401);
+    assert.equal(await db.session.count({ where: { accountId: staff.id } }), 0);
+    assert.equal((await admin.request("/session")).status, 200);
+    assert.equal((await delegated.request("/session")).status, 200);
+    assert.equal((await signIn(staff.username, password)).status, 401);
+    await login(staff.username, replacement);
+    const changed = await db.account.findUniqueOrThrow({ where: { id: staff.id } });
+    assert.equal(changed.active, true);
+    assert.equal(changed.roleName, "administrator");
+    assert.notEqual(changed.passwordHash, passwordHash);
+    assert.notEqual(changed.passwordHash, replacement);
+
+    const revoked = await admin.request(`/roles/${delegated.user.username}`, "PATCH", { grants: ["administration.manage"] });
+    assert.equal(revoked.status, 200);
+    assert.equal((await delegated.request(path, "PATCH", { password })).status, 403);
+    await login(staff.username, replacement);
+
+    assert.equal((await admin.request(`/users/${staff.id}`, "PATCH", { roleName: "hr", active: false })).status, 200);
+    assert.equal((await admin.request(path, "PATCH", { password })).status, 204);
+    assert.equal((await signIn(staff.username, password)).status, 401);
+    assert.equal((await admin.request(`/users/${staff.id}`, "PATCH", { active: true })).status, 200);
+    assert.deepEqual((await login(staff.username, password)).user.grants, roleTemplates.hr);
+  } finally {
+    if (!existingAdmin) await db.account.delete({ where: { id: builtIn.id } });
+  }
+});
+
+test("sign-in rechecks the password when a change commits before session issuance", integration, async (t) => {
+  const { db, prefix, login } = fixture(t);
+  const password = randomUUID();
+  const replacement = randomUUID();
+  const passwordHash = await hashPassword(password);
+  const staff = await db.account.create({
+    data: { username: `${prefix}-staff`, passwordHash, roleName: "hr" },
+  });
+  const operator = await db.account.create({
+    data: { username: `${prefix}-operator`, passwordHash, roleName: "administrator" },
+  });
+  const admin = await login(operator.username, password);
+
+  // Pause sign-in just after it verifies the old hash and before it locks the account.
+  let markVerified!: () => void;
+  let allowSession!: () => void;
+  const verified = new Promise<void>(resolve => { markVerified = resolve; });
+  const resumeSignIn = new Promise<void>(resolve => { allowSession = resolve; });
+  const racingApp = createApp(new Proxy(db, {
+    get(target, property, receiver) {
+      if (property === "$transaction") {
+        return async (work: Parameters<typeof db.$transaction>[0]) => {
+          markVerified();
+          await resumeSignIn;
+          return db.$transaction(work);
+        };
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  }));
+  const signIn = Promise.resolve(racingApp.request("/api/session", {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ username: staff.username, password }),
+  }));
+
+  try {
+    await Promise.race([verified, signIn.then(response => assert.fail(`Sign-in ended early with ${response.status}`))]);
+    assert.equal((await admin.request(`/users/${staff.id}/password`, "PATCH", { password: replacement })).status, 204);
+  } finally {
+    allowSession();
+  }
+  const denied = await signIn;
+  assert.equal(denied.status, 401);
+  assert.equal(denied.headers.get("set-cookie"), null);
+  assert.equal(await db.session.count({ where: { accountId: staff.id } }), 0);
+  await login(staff.username, replacement);
+});
 
 test(
   "AUTH-3 scopes HR to employee details and supports custom read-only roles",

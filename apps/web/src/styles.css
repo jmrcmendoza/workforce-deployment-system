@@ -490,6 +490,7 @@ dd {
 .admin-role-name {
   max-width: 440px;
 }
+.admin-account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .grant-group {
   border: 1px solid #d7e0d9;
   border-radius: 7px;
@@ -813,9 +814,11 @@ body:has(dialog[open]) { overflow: hidden; }
 .signin-content { display: grid; place-items: center; padding: 24px; background: #e8eee6; }
 .login { width: min(100%, 460px); margin: 0; padding: clamp(20px, 4vw, 48px); }
 .login .btn { margin-top: 8px; }
-.password-field { position: relative; }
-.password-field input { padding-right: 68px; }
-.password-toggle { position: absolute; bottom: 0; right: 4px; min-height: 40px; min-width: 52px; color: var(--primary); font-size: 13px; font-weight: 650; }
+.password-field { display: grid; gap: 6px; }
+.password-field small { font-size: 13px; color: var(--muted); }
+.password-input { position: relative; }
+.password-input input { padding-inline-end: 46px; }
+.password-toggle { position: absolute; inset-block: 0; inset-inline-end: 0; width: 44px; display: grid; place-items: center; border-radius: 6px; color: var(--primary); }
 .session-check { max-width: 600px; }
 
 @media (min-width: 768px) and (max-width: 1024px) {

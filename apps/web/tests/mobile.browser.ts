@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { after, before, test, type TestContext } from "node:test";
 import { devices, webkit, type Browser, type Locator, type Page } from "playwright";
-import { allGrants, type DashboardSummary, type Deployment, type Employee, type Grant, type Partner, type ReminderList } from "@wdms/shared";
+import { allGrants, initialAdminUsername, staffPasswordEditGrant, type DashboardSummary, type Deployment, type Employee, type Grant, type Partner, type ReminderList, type StaffAccount } from "@wdms/shared";
 
 const origin = "http://wdms.test";
 const dist = new URL("../dist/", import.meta.url);
@@ -31,6 +31,12 @@ const reminders: ReminderList = {
     employeeIdentifier: employee.identifier, partnerName: partner.name, end: placement.end, daysRemaining: 1,
   }],
 };
+const builtInAdmin: StaffAccount = {
+  id: "10000000-0000-4000-8000-000000000005", username: initialAdminUsername, roleName: "administrator", active: true,
+};
+const staffAccount: StaffAccount = {
+  id: "10000000-0000-4000-8000-000000000006", username: "office-staff", roleName: "administrator", active: true,
+};
 
 let browser: Browser;
 before(async () => { browser = await webkit.launch(); });
@@ -57,8 +63,8 @@ async function fixturePage(t: TestContext, width: number, grants: Grant[] | null
     ["/api/employees/" + employee.id + "/deployments"]: [placement],
     "/api/deployments": [placement, { ...placement, id: "10000000-0000-4000-8000-000000000004" }],
     ["/api/deployments/" + placement.id]: placement,
-    "/api/roles": [role],
-    "/api/users": [{ id: employee.id, username: session.username, roleName: role.name, active: true }],
+    "/api/roles": [role, { name: "administrator", grants: allGrants }],
+    "/api/users": [builtInAdmin, staffAccount, { id: employee.id, username: session.username, roleName: role.name, active: true }],
   };
   await context.route("**/*", route => {
     const url = new URL(route.request().url());
@@ -306,17 +312,128 @@ test("desktop deployments keep the table and centered two-column dialog", async 
 
 test("sign-in controls fit and stay usable on iPhone 12", async t => {
   const { page } = await fixturePage(t, 390, null);
+  await page.route("**/api/session", route => route.request().method() === "POST" && route.request().postDataJSON().password === "wrong-password"
+    ? route.fulfill({ status: 401, json: { error: "Invalid username or password." } })
+    : route.fallback());
   await page.goto(origin + "/dashboard");
   const username = page.getByRole("textbox", { name: "Username" });
   await username.fill("fixture");
   assert.ok(await username.evaluate(input => Number.parseFloat(getComputedStyle(input).fontSize) >= 16));
   const password = page.getByLabel("Password", { exact: true });
-  await password.fill("fixture");
-  await page.getByRole("button", { name: "Show", exact: true }).tap();
+  assert.equal(await password.getAttribute("type"), "password");
+  assert.equal(await password.getAttribute("autocomplete"), "current-password");
+  await password.fill("wrong-password");
+  const eye = page.getByRole("button", { name: "Show password" });
+  const { width, height } = await bounds(eye);
+  assert.ok(width >= 44 && height >= 44);
+  await eye.tap();
   assert.equal(await password.getAttribute("type"), "text");
+  assert.equal(await password.inputValue(), "wrong-password");
+  await password.press("Enter");
+  await page.getByRole("alert").filter({ hasText: "Check your username and password" }).waitFor();
+  assert.equal(await username.inputValue(), "fixture");
+  assert.equal(await password.inputValue(), "");
+  assert.equal(await password.getAttribute("type"), "password");
+  await password.fill("fixture");
   await assertReflow(page, 390);
   await page.getByRole("button", { name: "Sign in", exact: true }).tap();
   await page.getByRole("heading", { name: "Dashboard", exact: true }).waitFor();
+});
+
+test("staff account controls protect admin and change a staff password on iPhone 12", async t => {
+  const { page } = await fixturePage(t, 390);
+  const writes: unknown[] = [];
+  await page.route(`**/api/users/${builtInAdmin.id}`, async route => {
+    assert.equal(route.request().method(), "PATCH");
+    writes.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ...builtInAdmin, active: false } });
+  });
+  await page.route(`**/api/users/${staffAccount.id}/password`, async route => {
+    assert.equal(route.request().method(), "PATCH");
+    writes.push(route.request().postDataJSON());
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(origin + "/users");
+
+  const adminEdit = page.getByRole("button", { name: "Edit admin", exact: true });
+  await adminEdit.tap();
+  const accountDialog = page.getByRole("dialog", { name: "Edit staff account" });
+  assert.equal(await accountDialog.getByRole("combobox").count(), 0);
+  await accountDialog.getByText("Administrator", { exact: true }).waitFor();
+  await accountDialog.getByRole("checkbox", { name: "Active account" }).uncheck();
+  await accountDialog.getByRole("button", { name: "Save changes" }).tap();
+  await accountDialog.waitFor({ state: "hidden" });
+  assert.deepEqual(writes, [{ active: false }]);
+  assert.equal(await page.getByRole("button", { name: "Change password for admin", exact: true }).count(), 0);
+
+  await page.getByRole("button", { name: "Add staff account" }).tap();
+  const createDialog = page.getByRole("dialog", { name: "Add staff account" });
+  const createPassword = createDialog.getByLabel("Password", { exact: true });
+  assert.equal(await createPassword.getAttribute("type"), "password");
+  assert.equal(await createPassword.getAttribute("autocomplete"), "new-password");
+  await createPassword.fill("new-staff-password");
+  await createDialog.getByRole("button", { name: "Show password" }).tap();
+  assert.equal(await createPassword.getAttribute("type"), "text");
+  assert.equal(await createPassword.inputValue(), "new-staff-password");
+  await createDialog.getByRole("button", { name: "Cancel" }).tap();
+  await page.getByRole("button", { name: "Discard changes" }).tap();
+
+  const trigger = page.getByRole("button", { name: `Change password for ${staffAccount.username}` });
+  await trigger.tap();
+  const dialog = page.getByRole("dialog", { name: "Change password" });
+  await dialog.getByText(staffAccount.username, { exact: true }).waitFor();
+  const password = dialog.getByLabel("New password", { exact: true });
+  assert.equal(await password.getAttribute("type"), "password");
+  await password.fill("staff-replacement-password");
+  await dialog.getByRole("button", { name: "Show password" }).tap();
+  assert.equal(await password.getAttribute("type"), "text");
+  assert.equal(await password.inputValue(), "staff-replacement-password");
+  await dialog.getByRole("button", { name: "Cancel" }).tap();
+  await page.getByRole("button", { name: "Discard changes" }).tap();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(writes, [{ active: false }]);
+
+  await trigger.tap();
+  assert.equal(await password.inputValue(), "");
+  assert.equal(await password.getAttribute("type"), "password");
+  await password.fill("staff-replacement-password");
+  await dialog.getByRole("button", { name: "Change password", exact: true }).tap();
+  await page.getByRole("status").filter({ hasText: `Password changed for ${staffAccount.username}.` }).waitFor();
+  assert.deepEqual(writes, [{ active: false }, { password: "staff-replacement-password" }]);
+  assert.ok(await trigger.evaluate(button => button === document.activeElement));
+  await assertReflow(page, 390);
+});
+
+test("desktop role and password controls follow their separate permissions", async t => {
+  const { page } = await fixturePage(t, 1280, ["administration.manage"]);
+  await page.goto(origin + "/users");
+  await page.getByRole("button", { name: `Edit ${staffAccount.username}` }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /^Change password for/ }).count(), 0);
+
+  await page.getByRole("link", { name: "Role groups" }).click();
+  await page.getByRole("button", { name: "Edit Administrator" }).click();
+  const pinned = page.getByRole("checkbox", { name: "Edit staff passwords" });
+  assert.ok(await pinned.isChecked());
+  assert.ok(await pinned.isDisabled());
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Add role group" }).click();
+  assert.ok(await pinned.isEnabled());
+  assert.ok(!(await pinned.isChecked()));
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page.getByRole("link", { name: "Staff accounts" }).click();
+  await page.getByRole("button", { name: "Add staff account" }).click();
+  const password = page.getByLabel("Password", { exact: true });
+  await password.fill("staff-creation-password");
+  const eye = page.getByRole("button", { name: "Show password" });
+  await eye.focus();
+  await page.keyboard.press("Space");
+  assert.equal(await password.getAttribute("type"), "text");
+  const hide = page.getByRole("button", { name: "Hide password" });
+  assert.ok(await hide.evaluate(button => button === document.activeElement));
+  await page.keyboard.press("Enter");
+  assert.equal(await password.getAttribute("type"), "password");
+  assert.equal(await password.inputValue(), "staff-creation-password");
 });
 
 test("deployment row actions fit when opened near the bottom edge", async t => {

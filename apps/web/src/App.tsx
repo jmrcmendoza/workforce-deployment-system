@@ -3,6 +3,7 @@ import { ArrowLeftRight, Building2, CalendarClock, LayoutDashboard, Layers3, Log
 import { deploymentLinkGrants, type SessionUser } from "@wdms/shared";
 import { api, ApiError, message, updateSessionVersion } from "./api";
 import { Button } from "./components/ui/Button";
+import { PasswordField } from "./components/ui/PasswordField";
 import { RecordSkeleton, Skeleton } from "./components/ui/Skeleton";
 import { Deployments } from "./Deployments";
 import { Partners } from "./Partners";
@@ -63,7 +64,7 @@ export function App() {
   const [restoreEmployeeForm, setRestoreEmployeeForm] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
+  const [passwordResetVersion, setPasswordResetVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pathname, setPathname] = useState(location.pathname);
   const pendingAccess = useRef<AbortController | null>(null);
@@ -101,7 +102,6 @@ export function App() {
         clearListMemory();
         lastAccess.current = undefined;
         setUser(null);
-        setShowPassword(false);
         if (!initial) setError("Your session expired. Sign in to continue.");
       } else setError(message(e));
     });
@@ -116,7 +116,6 @@ export function App() {
       clearListMemory();
       lastAccess.current = undefined;
       setUser(null);
-      setShowPassword(false);
       setMenuOpen(false);
       setRestoreEmployeeForm(true);
       setError("Your session expired. Sign in to continue.");
@@ -184,13 +183,10 @@ export function App() {
       remember(previous => authorizedDraft(previous, signedIn));
       lastAccess.current = signedIn;
       updateSessionVersion();
-      setShowPassword(false);
       setUser(signedIn);
     } catch (e) {
       setError(e instanceof ApiError && e.status === 401 ? "Check your username and password and try again." : message(e));
-      const password = form.elements.namedItem("password");
-      if (password instanceof HTMLInputElement) password.value = "";
-      setShowPassword(false);
+      setPasswordResetVersion(version => version + 1);
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -243,11 +239,7 @@ export function App() {
         <h1>Staff sign in</h1>
         <form onSubmit={login}>
           <label>Username<input name="username" autoComplete="username" required maxLength={128} readOnly={busy} /></label>
-          <div className="password-field">
-            <label>Password<input id="signin-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required maxLength={1024} readOnly={busy} /></label>
-            <button type="button" className="password-toggle" aria-controls="signin-password" onClick={() => setShowPassword(value => !value)}>{showPassword ? "Hide" : "Show"}</button>
-            <span className="sr-only" role="status">{showPassword ? "Password visible" : "Password hidden"}</span>
-          </div>
+          <PasswordField key={passwordResetVersion} label="Password" autoComplete="current-password" readOnly={busy} />
           {error && <p className="error" role="alert">{error}</p>}
           <Button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
         </form>
@@ -282,7 +274,7 @@ export function App() {
     switch (area) {
       case "users":
       case "roles":
-        return selected ? <Administration page={area} refreshAccess={refreshAccess} /> : <AccessDenied />;
+        return selected ? <Administration page={area} user={staff} refreshAccess={refreshAccess} /> : <AccessDenied />;
       case "dashboard":
         return selected ? <Dashboard user={staff} /> : <AccessDenied />;
       case "reminders":
