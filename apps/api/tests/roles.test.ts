@@ -392,11 +392,20 @@ test("staff password grants and writes protect the built-in admin account", inte
     for (const roleName of [builtIn.roleName, "hr"]) {
       assert.equal((await admin.request(accountPath, "PATCH", { roleName, active: !builtIn.active })).status, 409);
     }
+    const deactivation = await admin.request(accountPath, "PATCH", { active: false });
+    assert.equal(deactivation.status, 409);
+    assert.deepEqual(await deactivation.json(), { error: "The built-in admin account cannot be deactivated." });
     assert.equal((await admin.request(`${accountPath}/password`, "PATCH", { password: replacement })).status, 409);
     assert.deepEqual(await db.account.findUniqueOrThrow({ where: { id: builtIn.id } }), builtIn);
     if (builtInSession) {
       assert.equal((await builtInSession.request("/session")).status, 200);
       assert.equal((await signIn(builtIn.username, replacement)).status, 401);
+
+      // Model a built-in account deactivated before the protection was added.
+      await db.account.update({ where: { id: builtIn.id }, data: { active: false } });
+      const reactivation = await admin.request(accountPath, "PATCH", { active: true });
+      assert.equal(reactivation.status, 200);
+      assert.equal((await reactivation.json()).active, true);
     }
 
     const staff = await db.account.create({

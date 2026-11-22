@@ -343,10 +343,10 @@ test("sign-in controls fit and stay usable on iPhone 12", async t => {
 test("staff account controls protect admin and change a staff password on iPhone 12", async t => {
   const { page } = await fixturePage(t, 390);
   const writes: unknown[] = [];
-  await page.route(`**/api/users/${builtInAdmin.id}`, async route => {
+  await page.route(`**/api/users/${staffAccount.id}`, async route => {
     assert.equal(route.request().method(), "PATCH");
     writes.push(route.request().postDataJSON());
-    await route.fulfill({ json: { ...builtInAdmin, active: false } });
+    await route.fulfill({ json: { ...staffAccount, active: false } });
   });
   await page.route(`**/api/users/${staffAccount.id}/password`, async route => {
     assert.equal(route.request().method(), "PATCH");
@@ -355,16 +355,18 @@ test("staff account controls protect admin and change a staff password on iPhone
   });
   await page.goto(origin + "/users");
 
-  const adminEdit = page.getByRole("button", { name: "Edit admin", exact: true });
-  await adminEdit.tap();
+  const adminRow = page.locator("tr").filter({ has: page.getByText(initialAdminUsername, { exact: true }) });
+  await adminRow.getByText("Protected account", { exact: true }).waitFor();
+  await adminRow.getByText("Administrator", { exact: true }).waitFor();
+  await adminRow.getByText("Active", { exact: true }).waitFor();
+  assert.equal(await adminRow.getByRole("button").count(), 0);
+
+  await page.getByRole("button", { name: `Edit ${staffAccount.username}`, exact: true }).tap();
   const accountDialog = page.getByRole("dialog", { name: "Edit staff account" });
-  assert.equal(await accountDialog.getByRole("combobox").count(), 0);
-  await accountDialog.getByText("Administrator", { exact: true }).waitFor();
   await accountDialog.getByRole("checkbox", { name: "Active account" }).uncheck();
   await accountDialog.getByRole("button", { name: "Save changes" }).tap();
   await accountDialog.waitFor({ state: "hidden" });
   assert.deepEqual(writes, [{ active: false }]);
-  assert.equal(await page.getByRole("button", { name: "Change password for admin", exact: true }).count(), 0);
 
   await page.getByRole("button", { name: "Add staff account" }).tap();
   const createDialog = page.getByRole("dialog", { name: "Add staff account" });

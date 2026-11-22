@@ -2,9 +2,9 @@
 
 ## Protect the built-in admin account
 
-The built-in account is the account with the stored username `admin`, which matches the bootstrap command. Its role assignment is read-only. In **Administration → Staff accounts**, show its assigned role as text in the account editor. After validating the payload for `PATCH /api/users/:id`, reject a request that supplies `roleName` for this account with `409`, even if it supplies the current role or also requests a status change. Reject the whole request. Status-only updates use the existing status control and API.
+The built-in account is the account with the stored username `admin`, which matches the bootstrap command. In **Administration → Staff accounts**, show its assigned role and status and label the action cell **Protected account**. After validating the payload for `PATCH /api/users/:id`, reject requests that include `roleName` or `active: false` with `409`. Reject the whole request before changing any field or revoking sessions. Authorized account managers can restore an account deactivated before this change through the existing API with `active: true`.
 
-The `admin` row has no **Change password** action. The password endpoint returns `409` for this account even when the caller is an Administrator. Apply both protections using the target account’s stored username after resolving its ID. Other staff accounts, including those assigned to the Administrator role group, remain eligible for role reassignment and password changes.
+The password endpoint returns `409` for `admin` even when the caller is an Administrator. Apply the protections using the target account’s stored username after resolving its ID. Other staff accounts, including those assigned to the Administrator role group, remain eligible for role reassignment, status updates, and password changes.
 
 ## Grant access to change staff passwords
 
@@ -30,7 +30,7 @@ Use the same eye and eye-off toggle on sign-in, **Add staff account**, and **Cha
 
 | Check | Pass condition |
 | --- | --- |
-| Built-in account | The `admin` role is read-only and its password action is absent. Direct role and password writes return `409`. A rejected role-and-status write leaves both fields and active sessions intact. |
+| Built-in account | The `admin` row shows **Protected account** in place of edit and password actions. Direct role changes, deactivation, and password changes return `409` and leave the account and its sessions intact. An authorized API request can reactivate a previously inactive `admin` account. |
 | Permissions | Administrator receives the grant on fresh and upgraded databases and retains it after a role edit. A custom role with both grants can change an eligible password. A role with only one of the grants receives `403`, including after revocation during an open dialog. |
 | Staff password change | A successful change returns `204`, revokes only the target’s sessions, and preserves the target’s role and status. The previous password and cookies fail. The replacement password signs an active target in. A concurrent sign-in cannot leave an old-password session valid after the change. |
 | Validation and errors | Reject an unknown target, an invalid payload, and passwords outside the length bounds. After rejection, the existing password and sessions still work for an active target. Errors and responses contain neither the entered password nor its hash. |

@@ -241,7 +241,6 @@ function AccountForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
-  const roleLocked = account?.username === initialAdminUsername;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -250,7 +249,7 @@ function AccountForm({
     const roleName = data.get("roleName");
     const active = data.has("active");
     const changes = {
-      ...(!roleLocked && roleName !== account?.roleName && { roleName }),
+      ...(roleName !== account?.roleName && { roleName }),
       ...(active !== account?.active && { active }),
     };
     if (account && Object.keys(changes).length === 0) return onCancel();
@@ -295,10 +294,7 @@ function AccountForm({
               help="Use at least 12 characters." disabled={busy} />
           </>
         )}
-        {roleLocked ? <dl>
-          <dt>Role group</dt>
-          <dd>{roleLabel(account.roleName)}</dd>
-        </dl> : <label>
+        <label>
           Role group
           <Select
             name="roleName"
@@ -315,7 +311,7 @@ function AccountForm({
               </option>
             ))}
           </Select>
-        </label>}
+        </label>
         {account && (
           <label className="check-control">
             <input
@@ -481,7 +477,7 @@ function Accounts({ user, refreshAccess }: { user: SessionUser; refreshAccess: (
                       </span>
                     </td>
                     <td data-label="Actions">
-                      <div className="admin-account-actions">
+                      {account.username === initialAdminUsername ? "Protected account" : <div className="admin-account-actions">
                         <Button
                           type="button"
                           variant="secondary"
@@ -495,13 +491,13 @@ function Accounts({ user, refreshAccess }: { user: SessionUser; refreshAccess: (
                         >
                           Edit
                         </Button>
-                        {canChangePassword && account.username !== initialAdminUsername && (
+                        {canChangePassword && (
                           <ChangePasswordAction account={account} onSave={() => {
                             setNotice(`Password changed for ${account.username}.`);
                             if (account.id === user.accountId) refreshAccess();
                           }} />
                         )}
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 ))}

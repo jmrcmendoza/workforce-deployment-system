@@ -106,10 +106,13 @@ export function updateAccount(
   data: z.output<typeof accountChanges>,
 ): Promise<StaffAccount> {
   return db.$transaction(async (tx) => {
-    if (data.roleName !== undefined) {
+    if (data.roleName !== undefined || data.active === false) {
       const target = await tx.account.findUniqueOrThrow({ where: { id }, select: { username: true } });
       if (target.username === initialAdminUsername) {
-        throw new HTTPException(409, { message: "The built-in admin account’s role cannot be changed." });
+        const message = data.roleName !== undefined
+          ? "The built-in admin account’s role cannot be changed."
+          : "The built-in admin account cannot be deactivated.";
+        throw new HTTPException(409, { message });
       }
     }
     const account = await tx.account.update({
