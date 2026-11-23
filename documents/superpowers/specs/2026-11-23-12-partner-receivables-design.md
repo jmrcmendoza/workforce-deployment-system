@@ -56,14 +56,14 @@ Add **Receivables** to the shared grant catalogue and role editor. The built-in 
 ## Screens and API
 
 - **Receivables register**. Add a workspace destination with a paginated list. Show partner, reference or description, billing and due dates, amount, outstanding balance, and status. Filter by partner, status, and due date using separate controls. Sort by earliest due date with a stable ID tie-breaker. Mark posted rows with a positive outstanding balance and a due date before today as Past due.
-- **Partner profile**. Show total outstanding and the overdue portion calculated across all of the partner's posted receivables. Provide links to the filtered register and to create a draft when permitted. Load the summary separately from ordinary partner data and refresh it when returning to the profile after an update.
+- **Partner profile**. Show total outstanding and the overdue portion calculated across all of the partner's posted receivables. Link those amounts to Open and Open plus Before today, respectively. The **View receivables** link opens all statuses for that partner. Provide a link to create a draft when permitted. Load the summary separately from ordinary partner data and refresh it when returning to the profile after an update.
 - **Receivable details**. Show the service period, billing date, posting time, due date, original and adjusted amounts, net paid, balance, and activity. Show actions according to the current lifecycle and grants. Present the resulting amount and partner before posting, and collect a reason for each correction.
 
 ### Register filters
 
 | Filter | Behavior |
 |---|---|
-| Status | All statuses, Open, Unpaid, Partially paid, Settled, Draft, Discarded, or Voided. Default to Open, which includes all posted receivables with positive outstanding balances. Unpaid, Partially paid, and Settled use the posted settlement rules. |
+| Status | Default to All statuses. Staff can also select Open, Unpaid, Partially paid, Settled, Draft, Discarded, or Voided. Open includes posted receivables with positive outstanding balances. Unpaid, Partially paid, and Settled use the posted settlement rules. |
 | Due date | Any date by default. Offer **Before today**, **Today or later**, and a custom **Due from** and **Due to** range. The presets use the current Manila office date. Either range boundary can be used on its own and both are inclusive. Enter the same date in both fields to find charges due on that date. |
 
 Combine the selected partner, status, and due-date criteria. With **Open** selected, **Before today** shows past-due balances and **Today or later** shows upcoming balances, including charges due today. Staff can also select **Partially paid** and enter a custom range to see partially paid charges due in that period. Keep filter selections in the register URL and return to the first page when they change.
@@ -82,7 +82,7 @@ Combine the selected partner, status, and due-date criteria. With **Open** selec
 
 Draft writes accept the description, amount, billing and due dates, optional service dates, and optional billing reference. Create also requires the partner ID. Edit accepts changed fields and the draft version. Payment recording accepts the amount, date received, and optional payment reference. An adjustment accepts a charge or credit direction, a positive amount, and a reason. Reversal and void accept a reason. Return the affected record ID on writes so the UI can reload the current detail.
 
-For register reads, `status` accepts `all`, `open`, `unpaid`, `partially_paid`, `settled`, `draft`, `discarded`, or `voided`. Default to `open` and page 1. Intersect the filters before sorting and paginating. Resolve the due-date preset with the same Manila office date used to mark past-due rows. Return `400` for invalid dates, a reversed range, an unrecognized filter value, or a preset submitted with a custom date boundary.
+For register reads, `status` accepts `all`, `open`, `unpaid`, `partially_paid`, `settled`, `draft`, `discarded`, or `voided`. Default to `all` and page 1. Intersect the filters before sorting and paginating. Resolve the due-date preset with the same Manila office date used to mark past-due rows. Return `400` for invalid dates, a reversed range, an unrecognized filter value, or a preset submitted with a custom date boundary.
 
 Use the existing API error envelope. Return `400` for invalid fields, `401` for an expired or missing session, `403` for a missing grant, `404` for a missing record or a payment outside the requested receivable, and `409` for a stale version, incompatible lifecycle, duplicate reversal, or amount that conflicts with the current balance. Keep responses and errors behind the authenticated, no-store API.
 

@@ -470,16 +470,20 @@ test("receivables keep independent partner, status and due-date filters on a com
   const filter = page.getByRole("button", { name: /^Filters/ });
   const apply = page.getByRole("button", { name: "Apply filters" });
   await filter.tap();
+  assert.equal(await page.getByLabel("Status", { exact: true }).inputValue(), "all");
   await page.getByLabel("Due date", { exact: true }).selectOption("before_today");
   await apply.tap();
   await page.getByRole("button", { name: "Remove filter Before today" }).waitFor();
   assert.equal(new URL(page.url()).searchParams.has("page"), false);
+  assert.equal(new URL(page.url()).searchParams.has("status"), false);
   assert.equal(new URL(page.url()).searchParams.get("partnerId"), partner.id);
 
   await filter.tap();
+  await page.getByLabel("Status", { exact: true }).selectOption("open");
   await page.getByLabel("Due date", { exact: true }).selectOption("today_or_later");
   await apply.tap();
   await page.getByRole("button", { name: "Remove filter Today or later" }).waitFor();
+  await page.getByRole("button", { name: "Remove filter Open" }).waitFor();
 
   await filter.tap();
   await page.getByLabel("Status", { exact: true }).selectOption("partially_paid");
@@ -554,7 +558,11 @@ test("staff create, post and collect a receivable and can retry the same payment
   await page.getByText(/30,000\.00/).waitFor();
   assert.equal(paymentAttempts, 2);
   await page.getByRole("link", { name: partner.name, exact: true }).click();
-  await page.getByRole("link", { name: /30,000\.00/ }).first().waitFor();
+  const balances = page.getByRole("link", { name: /30,000\.00/ });
+  await balances.last().waitFor();
+  assert.equal(await balances.first().getAttribute("href"), "/receivables?partnerId=" + partner.id + "&status=open");
+  assert.equal(await balances.last().getAttribute("href"), "/receivables?partnerId=" + partner.id + "&status=open&dueWindow=before_today");
+  assert.equal(await page.getByRole("link", { name: "View receivables", exact: true }).getAttribute("href"), "/receivables?partnerId=" + partner.id);
 });
 
 test("partner-only staff see ordinary profiles and receivables readers cannot open write routes", async t => {

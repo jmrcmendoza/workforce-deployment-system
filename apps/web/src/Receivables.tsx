@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import {
-  receivableReadGrants, receivableStatuses, type Partner, type PartnerReceivableSummary,
+  defaultReceivableStatus, receivableReadGrants, receivableStatuses, type Partner, type PartnerReceivableSummary,
   type ReceivableActivity, type ReceivableDetail, type ReceivableRegister, type ReceivableRow,
   type ReceivableStatus, type SessionUser,
 } from "@wdms/shared";
@@ -69,7 +69,8 @@ function RegisterFilters({ values, partners, apply }: { values: Filters; partner
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const next = { partnerId, status: String(data.get("status")) };
+    const status = String(data.get("status"));
+    const next = { partnerId, status: status === defaultReceivableStatus ? "" : status };
     if (dueMode !== "custom") {
       apply({ ...next, dueWindow: dueMode });
       return;
@@ -96,7 +97,7 @@ function RegisterFilters({ values, partners, apply }: { values: Filters; partner
       </div>
       <div className="receivable-field">
         <label htmlFor={id + "-status"}>Status</label>
-        <Select id={id + "-status"} name="status" defaultValue={values.status ?? "open"}>
+        <Select id={id + "-status"} name="status" defaultValue={values.status ?? defaultReceivableStatus}>
           {receivableStatuses.map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
         </Select>
       </div>
@@ -130,7 +131,7 @@ function Register({ user }: { user: SessionUser }) {
   const selected = partners.value?.find(row => row.id === active.partnerId);
   const chips: Chip[] = [];
   if (active.partnerId) chips.push({ key: "partnerId", label: selected?.name ?? "Selected partner" });
-  if (active.status && active.status !== "open") chips.push({ key: "status", label: statusLabels[active.status as ReceivableStatus] });
+  if (active.status && active.status !== defaultReceivableStatus) chips.push({ key: "status", label: statusLabels[active.status as ReceivableStatus] });
   if (active.dueWindow) chips.push({ key: "dueWindow", label: dueLabels[active.dueWindow] });
   if (active.dueFrom) chips.push({ key: "dueFrom", label: "Due from " + formatDay(active.dueFrom) });
   if (active.dueTo) chips.push({ key: "dueTo", label: "Due to " + formatDay(active.dueTo) });
@@ -147,7 +148,7 @@ function Register({ user }: { user: SessionUser }) {
     {invalid && <p className="muted">Some filters in this link were invalid.</p>}
     {partners.error && <p className="error" role="alert">{partners.error} <Button type="button" variant="secondary" onClick={partners.retry}>Retry partners</Button></p>}
     <ListFeedback updating={list.updating} error={list.error} count={list.value?.total} label="receivable" filtered={chips.length > 0}
-      retry={list.retry} clear={() => filter({})} empty="No open receivables" />
+      retry={list.retry} clear={() => filter({})} />
     {list.updating && !list.value && <div className="card"><TableSkeleton columns={columns} /></div>}
     {!!list.value?.rows.length && <div className="card" aria-busy={list.updating}><table className="responsive-records">
       <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
@@ -419,8 +420,8 @@ export function PartnerReceivables({ id, user }: { id: string; user: SessionUser
     {summary.updating && <p role="status" className="muted">Loading balances…</p>}
     {summary.error && <p className="error" role="alert">{summary.error} <Button type="button" variant="secondary" onClick={summary.retry}>Retry</Button></p>}
     {summary.value && <dl className="grid partner-contacts">
-      <div><dt>Total outstanding</dt><dd><a className="person" href={root + query}>{peso(summary.value.outstanding)}</a></dd></div>
-      <div><dt>Past due</dt><dd><a className="person" href={root + query + "&dueWindow=before_today"}>{peso(summary.value.overdue)}</a></dd></div>
+      <div><dt>Total outstanding</dt><dd><a className="person" href={root + query + "&status=open"}>{peso(summary.value.outstanding)}</a></dd></div>
+      <div><dt>Past due</dt><dd><a className="person" href={root + query + "&status=open&dueWindow=before_today"}>{peso(summary.value.overdue)}</a></dd></div>
     </dl>}
     <div className="receivable-actions">
       <a className={buttonClass({ variant: "secondary" })} href={root + query}>View receivables</a>

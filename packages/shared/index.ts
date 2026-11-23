@@ -107,6 +107,7 @@ export interface PartnerPlacement {
 
 export const receivableReadGrants = ["partner.view", "receivable.view"] as const;
 export const receivableStatuses = ["all", "open", "unpaid", "partially_paid", "settled", "draft", "discarded", "voided"] as const;
+export const defaultReceivableStatus = "all";
 export const receivableDueWindows = ["before_today", "today_or_later"] as const;
 export type ReceivableStatus = typeof receivableStatuses[number];
 export type ReceivableDueWindow = typeof receivableDueWindows[number];

@@ -44,7 +44,7 @@ Open the Vite address printed in the terminal and sign in. The web app proxies `
 
 Open **Business partners** to search the directory by name, filter by status, and view a partner profile. Named rosters require partner, employee, and deployment read grants.
 
-Open **Receivables** with the partner and receivables view grants to see outstanding charges and filter by partner, status, and due date. Staff can also open a partner's balance summary from its profile. Administrator has all receivables grants. Use **Administration** to assign drafting, posting, payment, and correction grants to other roles.
+Open **Receivables** with the partner and receivables view grants. The register starts with **All statuses** and supports partner, status, and due-date filters. Staff can also open a partner's balance summary from its profile. Administrator has all receivables grants. Use **Administration** to assign drafting, posting, payment, and correction grants to other roles.
 
 For regression checks, export `DATABASE_URL` pointing to a separate, disposable PostgreSQL database. The suite uses employee identifier `0017` and cleans up its own fixtures.
 

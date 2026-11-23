@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
-  receivableDueWindows, receivableStatuses,
+  defaultReceivableStatus, receivableDueWindows, receivableStatuses,
   type PartnerReceivableSummary, type PartnerStatus, type ReceivableDetail,
   type ReceivableRegister, type ReceivableRow, type ReceivableStatus,
 } from "@wdms/shared";
@@ -58,7 +58,7 @@ export const adjustmentInput = correctionInput.extend({ direction: z.enum(["char
 
 export const receivableFilters = z.object({
   partnerId: receivableId.optional(),
-  status: z.enum(receivableStatuses).default("open"),
+  status: z.enum(receivableStatuses).default(defaultReceivableStatus),
   dueFrom: date.optional(),
   dueTo: date.optional(),
   dueWindow: z.enum(receivableDueWindows).optional(),
