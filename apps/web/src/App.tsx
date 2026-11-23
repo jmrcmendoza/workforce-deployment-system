@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
-import { ArrowLeftRight, Building2, CalendarClock, LayoutDashboard, Layers3, LogOut, Menu, ShieldCheck, UsersRound, X } from "lucide-react";
+import { ArrowLeftRight, Building2, CalendarClock, LayoutDashboard, Layers3, LogOut, Menu, ReceiptText, ShieldCheck, UsersRound, X } from "lucide-react";
 import { deploymentLinkGrants, type SessionUser } from "@wdms/shared";
 import { api, ApiError, message, updateSessionVersion } from "./api";
 import { Button } from "./components/ui/Button";
@@ -7,6 +7,7 @@ import { PasswordField } from "./components/ui/PasswordField";
 import { RecordSkeleton, Skeleton } from "./components/ui/Skeleton";
 import { Deployments } from "./Deployments";
 import { Partners } from "./Partners";
+import { canViewReceivables, Receivables } from "./Receivables";
 import { Employees } from "./Employees";
 import { canViewReminders, Reminders } from "./Reminders";
 import { Administration } from "./Roles";
@@ -31,6 +32,7 @@ function destinations(user?: SessionUser | null) {
     { area: "employees", href: employees ? "/employees" : "/employees/new", label: employees ? "Employees" : "Add employee", icon: UsersRound, allowed: employees || has("employee.create") },
     { area: "partners", href: partners ? "/partners" : "/partners/new", label: partners ? "Business partners" : "Add partner", icon: Building2, allowed: partners || has("partner.create") },
     { area: "deployments", href: "/deployments", label: "Deployments", icon: ArrowLeftRight, allowed: deploymentLinkGrants.every(has) && (has("deployment.view") || has("deployment.create")) },
+    { area: "receivables", href: "/receivables", label: "Receivables", icon: ReceiptText, allowed: Boolean(user && canViewReceivables(user)) },
     { area: "reminders", href: "/reminders", label: "Contract expiration", icon: CalendarClock, allowed: Boolean(user && (canViewReminders(user) || has("monitoring.manage"))) },
     { area: "users", href: "/users", label: "Administration", icon: ShieldCheck, allowed: has("administration.manage") },
   ].filter(item => item.allowed);
@@ -48,6 +50,12 @@ function allowedAddress(user: SessionUser, path: string) {
   }
   const item = destinations(user).find(item => item.area === (area === "roles" ? "users" : area));
   if (!item) return false;
+  if (area === "receivables") {
+    if (normalized === item.href) return true;
+    if (normalized === "/receivables/new") return grant("receivable.create");
+    const record = /^\/receivables\/[\da-f-]+(\/edit)?$/i.exec(normalized);
+    return Boolean(record && (!record[1] || grant("receivable.edit")));
+  }
   return normalized === item.href || normalized === "/roles" ||
     (area === "deployments" && /^\/deployments\/[\da-f-]+$/i.test(normalized) && grant("deployment.view"));
 }
@@ -281,6 +289,8 @@ export function App() {
         return selected ? <Reminders user={staff} /> : <AccessDenied />;
       case "deployments":
         return selected ? <Deployments user={staff} path={path} /> : <AccessDenied />;
+      case "receivables":
+        return allowedAddress(staff, path) ? <Receivables user={staff} path={path} /> : <AccessDenied />;
       case "partners":
         return <Partners user={staff} path={path} />;
       case "employees":

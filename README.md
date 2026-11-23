@@ -18,6 +18,7 @@ Designs and execution plans live under `documents/superpowers/`. Each pair share
 | Query performance and loading | [Plan](documents/superpowers/plans/2026-11-22-08-query-performance.md) | [Spec](documents/superpowers/specs/2026-11-22-08-query-performance-design.md) |
 | Mobile workspace and iPhone 12 support | [Plan](documents/superpowers/plans/2026-11-22-09-mobile-workspace.md) | [Spec](documents/superpowers/specs/2026-11-22-09-mobile-workspace-design.md) |
 | Scheduled and on-demand database backups | [Plan](documents/superpowers/plans/2026-11-23-11-database-backups.md) | [Spec](documents/superpowers/specs/2026-11-23-11-database-backups-design.md) |
+| Partner receivables | [Plan](documents/superpowers/plans/2026-11-23-12-partner-receivables.md) | [Spec](documents/superpowers/specs/2026-11-23-12-partner-receivables-design.md) |
 
 ## Run the staff registers locally
 
@@ -42,6 +43,8 @@ Running `pnpm migrate` without a password applies the database migrations. When 
 Open the Vite address printed in the terminal and sign in. The web app proxies `/api` to the local API on port 3001. Employee and partner profile and edit URLs support direct navigation and refresh.
 
 Open **Business partners** to search the directory by name, filter by status, and view a partner profile. Named rosters require partner, employee, and deployment read grants.
+
+Open **Receivables** with the partner and receivables view grants to see outstanding charges and filter by partner, status, and due date. Staff can also open a partner's balance summary from its profile. Administrator has all receivables grants. Use **Administration** to assign drafting, posting, payment, and correction grants to other roles.
 
 For regression checks, export `DATABASE_URL` pointing to a separate, disposable PostgreSQL database. The suite uses employee identifier `0017` and cleans up its own fixtures.
 

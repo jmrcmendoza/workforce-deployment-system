@@ -604,6 +604,10 @@ td { height: 48px; }
 .badge.active { background: var(--active); color: #1b653b; }
 .badge.expired { background: var(--expired); color: #8c392c; }
 .badge.completed { color: #365b53; background: #e2edea; }
+.receivable-actions, .receivable-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.receivable-actions .filter-chips { margin: 0; }
+.receivable-pagination, .receivable-summary { margin-top: 16px; }
+.receivable-field { display: grid; gap: 6px; min-width: 0; }
 .title-row { margin-bottom: 20px; }
 .muted { color: var(--muted); font-size: 14px; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }

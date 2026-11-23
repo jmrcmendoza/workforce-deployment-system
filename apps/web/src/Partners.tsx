@@ -17,6 +17,7 @@ import { listAddress, rememberList } from "./listReturn";
 import { registerRules } from "./listFilters";
 import { formatDay, officeDay } from "./officeDates";
 import { navigateWorkspace } from "./workspaceNavigation";
+import { PartnerReceivables } from "./Receivables";
 
 const root = "/partners";
 const directoryColumns = ["Partner", "Contact person", "Status"];
@@ -297,6 +298,7 @@ function Details({ row, user }: { row: Partner; user: SessionUser }) {
           </p>
         )}
       </section>
+      <PartnerReceivables id={row.id} user={user} />
       {canReadRoster && <>
         <section className="partner-roster">
           <h2>Current roster</h2>

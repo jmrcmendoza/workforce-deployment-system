@@ -5,7 +5,7 @@ import { routePath } from "hono/route";
 import { endTime, startTime, timing } from "hono/timing";
 import { z } from "zod";
 import { Prisma } from "../generated/prisma/client.ts";
-import { deploymentLinkGrants, reminderReadGrants, staffPasswordEditGrant, type Grant, type SessionUser } from "@wdms/shared";
+import { deploymentLinkGrants, receivableReadGrants, reminderReadGrants, staffPasswordEditGrant, type Grant, type SessionUser } from "@wdms/shared";
 import type { Database } from "./db.ts";
 import { assignmentHistory, changes, fields, filters, listEmployees, statusChange, updateEmployee } from "./employees.ts";
 import { partnerFields, partnerChanges, updatePartner, partnerRoster } from "./partners.ts";
@@ -14,6 +14,11 @@ import { currentUser, signIn, signOut } from "./session.ts";
 import { getReminderSettings, listReminders, reminderQuery, reminderSettings, systemClock, updateReminderSettings, type Clock } from "./expiration.ts";
 import { accountChanges, accountPasswordChange, accountUsername, createAccount, listAccounts, listRoles, newAccount, newRole, roleChanges, updateAccount, updateAccountPassword, updateRole } from "./roles.ts";
 import { readDashboard } from "./dashboard.ts";
+import {
+  adjustmentInput, correctionInput, createReceivableInput, draftVersion, editReceivable, editReceivableInput,
+  listReceivables, partnerReceivableSummary, paymentInput, readReceivable, receivableFilters,
+  receivableId, receivableRequestKey, writeReceivable,
+} from "./receivables.ts";
 
 async function jsonBody(c: Context) {
   if (c.req.header("content-type")?.split(";")[0].trim() !== "application/json") {
@@ -24,6 +29,9 @@ async function jsonBody(c: Context) {
 }
 function requireGrant(user: SessionUser, grant: Grant) {
   if (!user.grants.includes(grant)) throw new HTTPException(403, { message: "Your account does not have permission for this action." });
+}
+function requireReceivables(user: SessionUser) {
+  for (const grant of receivableReadGrants) requireGrant(user, grant);
 }
 const uuid = z.string().uuid();
 type AppEnv = { Variables: { user: SessionUser } };
@@ -162,6 +170,73 @@ export function createApp(db: Database, clock: Clock = systemClock, { performanc
     if (query.status === "Active") return c.json(await partnerRoster(db, id));
     await db.partner.findUniqueOrThrow({ where: { id } });
     return c.json(await listDeployments(db, { partnerId: id, status: query.status }));
+  });
+  app.get("/partners/:id/receivables/summary", async c => {
+    requireReceivables(c.get("user"));
+    return c.json(await partnerReceivableSummary(db, receivableId.parse(c.req.param("id")), clock));
+  });
+  app.use("/receivables/*", async (c, next) => {
+    requireReceivables(c.get("user"));
+    await next();
+  });
+  app.get("/receivables", async c => c.json(await listReceivables(db, receivableFilters.parse(c.req.query()), clock)));
+  app.get("/receivables/:id", async c => c.json(await readReceivable(db, receivableId.parse(c.req.param("id")), clock)));
+  app.post("/receivables", async c => {
+    const user = c.get("user");
+    requireGrant(user, "receivable.create");
+    const key = receivableRequestKey.parse(c.req.header("Idempotency-Key"));
+    const input = createReceivableInput.parse(await jsonBody(c));
+    return c.json(await writeReceivable(db, user.accountId, key, { kind: "create", input }, clock), 201);
+  });
+  app.patch("/receivables/:id", async c => {
+    const user = c.get("user");
+    requireGrant(user, "receivable.edit");
+    const id = receivableId.parse(c.req.param("id"));
+    const input = editReceivableInput.parse(await jsonBody(c));
+    return c.json(await editReceivable(db, id, user.accountId, input, clock));
+  });
+  for (const kind of ["post", "discard"] as const) {
+    app.post(`/receivables/:id/${kind}`, async c => {
+      const user = c.get("user");
+      requireGrant(user, kind === "post" ? "receivable.post" : "receivable.edit");
+      const key = receivableRequestKey.parse(c.req.header("Idempotency-Key"));
+      const id = receivableId.parse(c.req.param("id"));
+      const input = draftVersion.parse(await jsonBody(c));
+      return c.json(await writeReceivable(db, user.accountId, key, { kind, id, input }, clock));
+    });
+  }
+  app.post("/receivables/:id/payments", async c => {
+    const user = c.get("user");
+    requireGrant(user, "receivable.payment.record");
+    const key = receivableRequestKey.parse(c.req.header("Idempotency-Key"));
+    const id = receivableId.parse(c.req.param("id"));
+    const input = paymentInput.parse(await jsonBody(c));
+    return c.json(await writeReceivable(db, user.accountId, key, { kind: "payment", id, input }, clock), 201);
+  });
+  app.post("/receivables/:id/payments/:paymentId/reverse", async c => {
+    const user = c.get("user");
+    requireGrant(user, "receivable.correct");
+    const key = receivableRequestKey.parse(c.req.header("Idempotency-Key"));
+    const id = receivableId.parse(c.req.param("id"));
+    const paymentId = receivableId.parse(c.req.param("paymentId"));
+    const input = correctionInput.parse(await jsonBody(c));
+    return c.json(await writeReceivable(db, user.accountId, key, { kind: "reverse", id, paymentId, input }, clock));
+  });
+  app.post("/receivables/:id/adjustments", async c => {
+    const user = c.get("user");
+    requireGrant(user, "receivable.correct");
+    const key = receivableRequestKey.parse(c.req.header("Idempotency-Key"));
+    const id = receivableId.parse(c.req.param("id"));
+    const input = adjustmentInput.parse(await jsonBody(c));
+    return c.json(await writeReceivable(db, user.accountId, key, { kind: "adjust", id, input }, clock), 201);
+  });
+  app.post("/receivables/:id/void", async c => {
+    const user = c.get("user");
+    requireGrant(user, "receivable.correct");
+    const key = receivableRequestKey.parse(c.req.header("Idempotency-Key"));
+    const id = receivableId.parse(c.req.param("id"));
+    const input = correctionInput.parse(await jsonBody(c));
+    return c.json(await writeReceivable(db, user.accountId, key, { kind: "void", id, input }, clock));
   });
   function deploymentAccess(user: SessionUser, action: Grant) {
     for (const grant of [action, ...deploymentLinkGrants]) requireGrant(user, grant);

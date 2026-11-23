@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import { initialAdminUsername, resolveGrants, staffPasswordEditGrant } from "@wdms/shared";
+import { grantCatalogue, initialAdminUsername, resolveGrants, staffPasswordEditGrant } from "@wdms/shared";
 import { createApp } from "../src/app.ts";
 import { connect } from "../src/db.ts";
 import { millisecondsPerDay, officeDate } from "../src/deployment-dates.ts";
@@ -196,7 +196,7 @@ test(
           (await tx.role.findUniqueOrThrow({ where: { name } })).grants;
         assert.deepEqual(
           resolveGrants(await readGrants("administrator")),
-          resolveGrants(roleTemplates.administrator),
+          resolveGrants(roleTemplates.administrator.filter(grant => !grantCatalogue.Receivables.some(receivableGrant => receivableGrant === grant))),
         );
         assert.equal((await readGrants("administrator")).filter(grant => grant === staffPasswordEditGrant).length, 1);
         assert.deepEqual(resolveGrants(await readGrants("hr")), resolveGrants(roleTemplates.hr));

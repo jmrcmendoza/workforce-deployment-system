@@ -28,6 +28,12 @@ const actionLabels: Partial<Record<Grant, string>> = {
   "partner.manage": "Change status",
   "deployment.manage": "Complete deployments",
   "monitoring.manage": "Configure reminders",
+  "receivable.view": "View receivables",
+  "receivable.create": "Create receivable drafts",
+  "receivable.edit": "Edit or discard receivable drafts",
+  "receivable.post": "Post receivables",
+  "receivable.payment.record": "Record receivable payments",
+  "receivable.correct": "Correct posted receivables",
   "administration.manage": "Manage accounts and roles",
   [staffPasswordEditGrant]: "Edit staff passwords",
 };

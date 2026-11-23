@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { after, before, test, type TestContext } from "node:test";
 import { devices, webkit, type Browser, type Locator, type Page } from "playwright";
-import { allGrants, initialAdminUsername, staffPasswordEditGrant, type DashboardSummary, type Deployment, type Employee, type Grant, type Partner, type ReminderList, type StaffAccount } from "@wdms/shared";
+import { allGrants, initialAdminUsername, receivableReadGrants, staffPasswordEditGrant, type DashboardSummary, type Deployment, type Employee, type Grant, type Partner, type ReceivableDetail, type ReminderList, type StaffAccount } from "@wdms/shared";
 
 const origin = "http://wdms.test";
 const dist = new URL("../dist/", import.meta.url);
@@ -37,6 +37,13 @@ const builtInAdmin: StaffAccount = {
 const staffAccount: StaffAccount = {
   id: "10000000-0000-4000-8000-000000000006", username: "office-staff", roleName: "administrator", active: true,
 };
+const receivable: ReceivableDetail = {
+  id: "10000000-0000-4000-8000-000000000007", partnerId: partner.id, partnerName: partner.name, partnerStatus: "Active",
+  description: "Quarterly workforce services", amount: "50000.00", billingDate: "2026-10-05", dueDate: "2026-10-31",
+  serviceFrom: "2026-07-01", serviceTo: "2026-09-30", reference: "Q3-2026", state: "Posted", settlement: "Unpaid",
+  netBilled: "50000.00", netPaid: "0.00", outstanding: "50000.00", overdue: true, version: 1,
+  postedAt: "2026-10-05T03:00:00Z", payments: [], activity: [],
+};
 
 let browser: Browser;
 before(async () => { browser = await webkit.launch(); });
@@ -57,12 +64,15 @@ async function fixturePage(t: TestContext, width: number, grants: Grant[] | null
     "/api/reminders": reminders,
     "/api/partners": [partner],
     ["/api/partners/" + partner.id]: partner,
+    ["/api/partners/" + partner.id + "/receivables/summary"]: { outstanding: "50000.00", overdue: "50000.00", officeDate: "2026-11-23" },
     ["/api/partners/" + partner.id + "/deployments"]: [{ ...placement, name: employee.name, identifier: employee.identifier }],
     "/api/employees": [employee],
     ["/api/employees/" + employee.id]: employee,
     ["/api/employees/" + employee.id + "/deployments"]: [placement],
     "/api/deployments": [placement, { ...placement, id: "10000000-0000-4000-8000-000000000004" }],
     ["/api/deployments/" + placement.id]: placement,
+    "/api/receivables": { rows: [receivable], page: 1, pageSize: 25, total: 1 },
+    ["/api/receivables/" + receivable.id]: receivable,
     "/api/roles": [role, { name: "administrator", grants: allGrants }],
     "/api/users": [builtInAdmin, staffAccount, { id: employee.id, username: session.username, roleName: role.name, active: true }],
   };
@@ -452,4 +462,118 @@ test("deployment row actions fit when opened near the bottom edge", async t => {
   assert.ok(box.y >= 0 && box.y + box.height <= 321, "The menu stays inside the visible viewport");
   await page.keyboard.press("Escape");
   assert.ok(await action.evaluate(button => button === document.activeElement));
+});
+
+test("receivables keep independent partner, status and due-date filters on a compact screen", async t => {
+  const { page, requests } = await fixturePage(t, 390);
+  await page.goto(origin + "/receivables?partnerId=" + partner.id + "&page=2");
+  const filter = page.getByRole("button", { name: /^Filters/ });
+  const apply = page.getByRole("button", { name: "Apply filters" });
+  await filter.tap();
+  await page.getByLabel("Due date", { exact: true }).selectOption("before_today");
+  await apply.tap();
+  await page.getByRole("button", { name: "Remove filter Before today" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("page"), false);
+  assert.equal(new URL(page.url()).searchParams.get("partnerId"), partner.id);
+
+  await filter.tap();
+  await page.getByLabel("Due date", { exact: true }).selectOption("today_or_later");
+  await apply.tap();
+  await page.getByRole("button", { name: "Remove filter Today or later" }).waitFor();
+
+  await filter.tap();
+  await page.getByLabel("Status", { exact: true }).selectOption("partially_paid");
+  await page.getByLabel("Due date", { exact: true }).selectOption("custom");
+  await page.getByLabel("Due from", { exact: true }).fill("2026-10-01");
+  await page.getByLabel("Due to", { exact: true }).fill("2026-10-31");
+  await apply.tap();
+  await page.getByRole("button", { name: "Remove filter Partially paid" }).waitFor();
+  const query = new URL(page.url()).searchParams;
+  assert.deepEqual(Object.fromEntries(query), {
+    partnerId: partner.id, status: "partially_paid", dueFrom: "2026-10-01", dueTo: "2026-10-31",
+  });
+  await page.reload();
+  await page.getByRole("link", { name: "Q3-2026" }).waitFor();
+  assert.ok(requests.some(request => request === "/api/receivables?" + query.toString()));
+  await assertReflow(page, 390);
+});
+
+test("staff create, post and collect a receivable and can retry the same payment submission", async t => {
+  const { page } = await fixturePage(t, 1280);
+  let saved = { ...receivable };
+  let paymentKey: string | undefined;
+  let paymentAttempts = 0;
+  await page.route(/\/api\/receivables(?:\/|$)/, async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "GET") return route.fulfill({ json: saved });
+    assert.match(request.headers()["idempotency-key"], /^[0-9a-f]{32}$/);
+    if (path === "/api/receivables") {
+      const body = request.postDataJSON();
+      assert.deepEqual([body.partnerId, body.serviceFrom, body.serviceTo], [partner.id, "2026-07-01", "2026-09-30"]);
+      saved = { ...saved, ...body, state: "Draft", settlement: null, netBilled: "0.00", outstanding: "0.00", overdue: false, postedAt: null };
+    } else if (path.endsWith("/post")) {
+      assert.deepEqual(request.postDataJSON(), { version: 1 });
+      saved = { ...saved, state: "Posted", settlement: "Unpaid", netBilled: "50000.00", outstanding: "50000.00", overdue: true };
+    } else if (path.endsWith("/payments")) {
+      assert.equal(request.postDataJSON().amount, "20000.00");
+      const nextKey = request.headers()["idempotency-key"];
+      paymentAttempts++;
+      if (!paymentKey) {
+        paymentKey = nextKey;
+        saved = { ...saved, settlement: "Partially paid", netPaid: "20000.00", outstanding: "30000.00" };
+        return route.fulfill({ status: 503, json: { error: "Lost response after submission" } });
+      }
+      assert.equal(nextKey, paymentKey);
+    } else return route.fulfill({ status: 404, json: { error: "Unexpected mutation" } });
+    return route.fulfill({ json: { id: saved.id } });
+  });
+  await page.route("**/api/partners/" + partner.id + "/receivables/summary", route => route.fulfill({ json: {
+    outstanding: saved.outstanding, overdue: saved.overdue ? saved.outstanding : "0.00", officeDate: "2026-11-23",
+  } }));
+  await page.goto(origin + "/partners/" + partner.id);
+  await page.getByRole("link", { name: "Create draft" }).click();
+  assert.equal(await page.getByLabel("Business partner", { exact: true }).inputValue(), partner.id);
+  await page.getByLabel("Description", { exact: true }).fill(receivable.description);
+  await page.getByLabel("Original amount (PHP)").fill("50000.00");
+  await page.getByLabel("Billing date", { exact: true }).fill("2026-10-05");
+  await page.getByLabel("Due date", { exact: true }).fill("2026-10-31");
+  await page.getByLabel("Service from", { exact: true }).fill("2026-07-01");
+  await page.getByLabel("Service to", { exact: true }).fill("2026-09-30");
+  await page.getByRole("button", { name: "Create draft" }).click();
+  await page.getByRole("button", { name: "Post receivable" }).click();
+  const postDialog = page.getByRole("dialog", { name: "Post receivable" });
+  await postDialog.getByText(/50,000\.00/).waitFor();
+  await postDialog.getByRole("button", { name: "Post receivable" }).click();
+  await page.getByRole("button", { name: "Record payment" }).click();
+  const paymentDialog = page.getByRole("dialog", { name: "Record payment" });
+  await paymentDialog.getByLabel("Amount (PHP)").fill("20000.00");
+  await paymentDialog.getByRole("button", { name: "Record payment" }).click();
+  await paymentDialog.getByRole("button", { name: "Retry submission" }).click();
+  await page.getByText("Partially paid", { exact: true }).waitFor();
+  await page.getByText(/30,000\.00/).waitFor();
+  assert.equal(paymentAttempts, 2);
+  await page.getByRole("link", { name: partner.name, exact: true }).click();
+  await page.getByRole("link", { name: /30,000\.00/ }).first().waitFor();
+});
+
+test("partner-only staff see ordinary profiles and receivables readers cannot open write routes", async t => {
+  const restricted = await fixturePage(t, 1280, ["partner.view"]);
+  await restricted.page.goto(origin + "/partners/" + partner.id);
+  await restricted.page.getByRole("heading", { name: partner.name }).waitFor();
+  assert.ok(restricted.requests.every(path => !path.includes("receivables")));
+  assert.equal(await restricted.page.getByRole("link", { name: "Receivables", exact: true }).count(), 0);
+  await restricted.page.goto(origin + "/receivables/" + receivable.id);
+  await restricted.page.getByRole("heading", { name: "Access denied" }).waitFor();
+
+  const { page } = await fixturePage(t, 1280, [...receivableReadGrants]);
+  await page.goto(origin + "/receivables/" + receivable.id);
+  await page.getByRole("heading", { name: "Activity" }).waitFor();
+  for (const name of ["Record payment", "Adjust receivable", "Void receivable"]) {
+    assert.equal(await page.getByRole("button", { name }).count(), 0);
+  }
+  await page.goto(origin + "/receivables/new");
+  await page.getByRole("heading", { name: "Access denied" }).waitFor();
+  await page.goto(origin + "/receivables/" + receivable.id + "/edit");
+  await page.getByRole("heading", { name: "Access denied" }).waitFor();
 });

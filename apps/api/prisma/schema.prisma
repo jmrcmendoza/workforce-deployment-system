@@ -33,6 +33,7 @@ model Partner {
   phone       String?       @db.VarChar(40)
   email       String?       @db.VarChar(254)
   deployments Deployment[]
+  receivables Receivable[]
 }
 model Deployment {
   id          String    @id @default(uuid()) @db.Uuid
@@ -87,10 +88,92 @@ model Account {
   roleName     String
   role         Role      @relation(fields: [roleName], references: [name])
   sessions     Session[]
+  receivableActivity ReceivableActivity[]
+  receivableRequests ReceivableRequest[]
 }
 model Session {
   digest    String   @id
   accountId String   @db.Uuid
   expiresAt DateTime @db.Timestamptz
   account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+enum ReceivableState {
+  Draft
+  Posted
+  Discarded
+  Voided
+}
+
+enum ReceivableActivityKind {
+  Created
+  Edited
+  Posted
+  Discarded
+  PaymentRecorded
+  PaymentReversed
+  Charge
+  Credit
+  Voided
+}
+
+model Receivable {
+  id          String              @id @default(uuid()) @db.Uuid
+  partnerId   String              @db.Uuid
+  description String              @db.VarChar(400)
+  amount      Decimal             @db.Decimal(18, 2)
+  billingDate DateTime            @db.Date
+  dueDate     DateTime            @db.Date
+  serviceFrom DateTime?           @db.Date
+  serviceTo   DateTime?           @db.Date
+  reference   String?             @db.VarChar(160)
+  state       ReceivableState     @default(Draft)
+  version     Int                 @default(1)
+  postedAt    DateTime?           @db.Timestamptz(3)
+  partner     Partner             @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  payments    ReceivablePayment[]
+  activity    ReceivableActivity[]
+
+  @@index([partnerId, dueDate, id])
+  @@index([dueDate, id])
+}
+
+model ReceivablePayment {
+  id           String                @id @default(uuid()) @db.Uuid
+  receivableId String                @db.Uuid
+  amount       Decimal               @db.Decimal(18, 2)
+  receivedOn   DateTime              @db.Date
+  reference    String?               @db.VarChar(160)
+  receivable   Receivable            @relation(fields: [receivableId], references: [id], onDelete: Restrict)
+  activity     ReceivableActivity[]
+
+  @@unique([receivableId, id])
+}
+
+model ReceivableActivity {
+  id           String                 @id @default(uuid()) @db.Uuid
+  receivableId String                 @db.Uuid
+  kind         ReceivableActivityKind
+  actorId      String                 @db.Uuid
+  at           DateTime               @db.Timestamptz(3)
+  sequence     BigInt                 @default(autoincrement())
+  paymentId    String?                @db.Uuid
+  amount       Decimal?               @db.Decimal(18, 2)
+  reason       String?                @db.VarChar(1000)
+  receivable   Receivable             @relation(fields: [receivableId], references: [id], onDelete: Restrict)
+  actor        Account                @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  payment      ReceivablePayment?     @relation(fields: [receivableId, paymentId], references: [receivableId, id], onDelete: Restrict)
+
+  @@index([receivableId, at, sequence])
+}
+
+model ReceivableRequest {
+  actorId     String  @db.Uuid
+  endpoint    String  @db.VarChar(160)
+  key         String  @db.VarChar(128)
+  fingerprint String  @db.Char(64)
+  resultId    String? @db.Uuid
+  actor       Account @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@id([actorId, endpoint, key])
 }

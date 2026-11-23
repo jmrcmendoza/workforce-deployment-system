@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { deploymentStatuses, reminderKinds, statuses } from "@wdms/shared";
+import { deploymentStatuses, receivableDueWindows, receivableStatuses, reminderKinds, statuses } from "@wdms/shared";
 import { dateOnly } from "./officeDates.ts";
 import { workspaceNavigationEvent } from "./workspaceNavigation.ts";
 
@@ -16,6 +16,10 @@ export const deploymentRules = {
   from: dateOnly, to: dateOnly,
 };
 export const reminderRules = { kind: oneOf(reminderKinds), q: query, partnerId: uuid };
+export const receivableRules = {
+  partnerId: uuid, status: oneOf(receivableStatuses), dueWindow: oneOf(receivableDueWindows),
+  dueFrom: dateOnly, dueTo: dateOnly, page: (value: string) => /^[1-9]\d{0,7}$/.test(value),
+};
 
 export function parseFilters(search: string, rules: FilterRules) {
   const params = new URLSearchParams(search);

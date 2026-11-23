@@ -17,13 +17,16 @@ export async function api<T>(
   method = "GET",
   body?: unknown,
   signal?: AbortSignal,
+  extraHeaders?: HeadersInit,
 ): Promise<T> {
   const requestSession = sessionVersion;
+  const headers = new Headers(extraHeaders);
+  if (body !== undefined) headers.set("Content-Type", "application/json");
   const res = await fetch("/api" + path, {
     method,
     signal,
     credentials: "same-origin",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
