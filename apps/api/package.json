@@ -6,6 +6,7 @@
     "generate": "prisma generate",
     "migrate": "prisma migrate deploy && node --env-file-if-exists=../../.env src/seed.ts",
     "account": "node --env-file-if-exists=../../.env src/account.ts",
+    "backup": "node --env-file-if-exists=../../.env src/backup-cli.ts",
     "dev": "node --watch --env-file-if-exists=../../.env src/server.ts",
     "start": "node src/server.ts",
     "build": "tsc --noEmit",
@@ -19,10 +20,13 @@
     "prisma": "7.7.0",
     "zod": "3.25.76",
     "hono": "4.12.7",
-    "@hono/node-server": "1.19.11"
+    "@hono/node-server": "1.19.11",
+    "node-cron": "4.6.0",
+    "pg": "8.18.0"
   },
   "devDependencies": {
     "@types/node": "24.13.2",
+    "@types/pg": "8.20.0",
     "typescript": "5.9.3"
   }
 }

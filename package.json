@@ -8,6 +8,7 @@
     "generate": "pnpm --filter @wdms/api generate",
     "migrate": "pnpm --filter @wdms/api migrate",
     "account": "pnpm --filter @wdms/api account",
+    "backup": "pnpm --filter @wdms/api backup",
     "dev": "pnpm --parallel --filter @wdms/api --filter @wdms/web dev",
     "build": "pnpm generate && pnpm -r --if-present build",
     "test": "pnpm generate && pnpm -r --if-present test"

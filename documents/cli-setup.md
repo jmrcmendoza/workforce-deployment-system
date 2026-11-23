@@ -4,13 +4,15 @@ Run the app with Node.js, pnpm, and native PostgreSQL. Use Bash for the commands
 
 ## Prepare the host
 
-Install [Node.js 24.15 or newer](https://nodejs.org/en/download) and [PostgreSQL 17](https://www.postgresql.org/download/) with the `psql` client and the `btree_gist` extension files. Install the pinned pnpm version if it is missing.
+Install Node.js 24.15 or newer and PostgreSQL 17 with the `psql`, `pg_dump`, and `pg_restore` client tools and the `btree_gist` extension files. Install the pinned pnpm version if it is missing. [Node.js downloads](https://nodejs.org/en/download) · [PostgreSQL downloads](https://www.postgresql.org/download/)
 
 ```bash
 npm install --global pnpm@10.33.2
 node --version
 pnpm --version
 psql --version
+pg_dump --version
+pg_restore --version
 ```
 
 Keep PostgreSQL listening on localhost. On a Debian-style Linux host, start the packaged PostgreSQL service and open a database administrator session. On other hosts, use your PostgreSQL installation’s service command and connect with `psql` as a database administrator.
@@ -125,7 +127,7 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-Keep only `DATABASE_URL` in the production `.env` for this example. systemd reads that file and passes the connection URL to Node. The API’s plain `pnpm --filter @wdms/api start` command also expects `DATABASE_URL` in the process environment.
+systemd reads the production `.env` and passes `DATABASE_URL` and any configured `BACKUP_DIR` to Node. The API’s plain `pnpm --filter @wdms/api start` command reads these settings from the process environment.
 
 Use `sudoedit /etc/caddy/Caddyfile` to add this site block. Keep any other sites already in the file.
 
@@ -164,3 +166,48 @@ Open `https://wdms.office.example` using the name you configured. Sign in, open 
 ```bash
 sudo journalctl -u wdms-api -u caddy -n 100 --no-pager
 ```
+
+## Back up and restore the database
+
+On the office host, create an archive directory owned by the API service account. Use a persistent volume outside the checkout and web root. Give each database its own directory, including local development and test databases. Confirm that the PostgreSQL 17 client tools are on the API service's `PATH`.
+
+```bash
+sudo install -d -m 0700 -o wdms -g wdms /var/lib/wdms/backups
+sudoedit /opt/wdms/.env
+```
+
+Add this entry to `/opt/wdms/.env` alongside the existing local TCP `DATABASE_URL`. The backup command expects a username, password and database name in the URL, with percent-encoded reserved characters and no query parameters.
+
+```dotenv
+BACKUP_DIR=/var/lib/wdms/backups
+```
+
+```bash
+sudo systemctl restart wdms-api
+sudo journalctl -u wdms-api -n 50 --no-pager
+```
+
+Look for `Daily schedule started at 07:00 Asia/Manila` in the logs. After 7:00 AM Manila time, the API also catches up if today's daily archive is missing. It skips earlier missed dates. The daily archive has a fixed filename for each Manila date, and the job removes daily archives at least 30 days old after a successful backup. Operators manage retention for `wdms-manual-*.dump` archives.
+
+To create an archive immediately from a local checkout, set `BACKUP_DIR` to an existing directory with mode `0700` owned by your user and run `pnpm backup` from the repository root. On the office host, run the same command entry point under the `wdms` service identity using the API's environment file. Use the same Node path as the API unit. [systemd-run reference](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html)
+
+```bash
+sudo systemd-run --pipe --wait --collect --uid=wdms --gid=wdms \
+  --property=WorkingDirectory=/opt/wdms \
+  --property=EnvironmentFile=/opt/wdms/.env \
+  /usr/local/bin/node /opt/wdms/apps/api/src/backup-cli.ts
+```
+
+The command prints the archive path when it succeeds. If it reports another backup in progress, try again after that backup completes. Confirm scheduled runs in the API journal and inspect the private archive directory.
+
+For a restore drill, substitute the actual archive filename below and create a new, empty database with a distinct name. Use a PostgreSQL 17 server with the `btree_gist` extension package installed and the `wdms_app` role provisioned. Enter the database password at the prompt.
+
+```bash
+backup_archive=/var/lib/wdms/backups/wdms-daily-YYYY-MM-DD.dump
+sudo -u wdms pg_restore --list "$backup_archive"
+sudo -u postgres createdb --owner=wdms_app wdms_restore_check
+sudo -u wdms pg_restore --host=127.0.0.1 --username=wdms_app \
+  --dbname=wdms_restore_check --single-transaction "$backup_archive"
+```
+
+Verify linked employee, partner and deployment records, accounts and roles, and Prisma migration history in `wdms_restore_check`. Clear the restored `Session` table before opening an actual recovered database to staff so they sign in again. Keep an isolated restore drill database separate from the API's configured source. [PostgreSQL pg_restore reference](https://www.postgresql.org/docs/17/app-pgrestore.html)

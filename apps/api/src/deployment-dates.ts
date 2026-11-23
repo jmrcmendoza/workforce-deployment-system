@@ -1,7 +1,8 @@
 import type { Assignment } from "@wdms/shared";
 
+export const officeTimeZone = "Asia/Manila";
 const officeCalendar = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Manila",
+  timeZone: officeTimeZone,
   year: "numeric",
   month: "2-digit",
   day: "2-digit",

@@ -17,6 +17,7 @@ Designs and execution plans live under `documents/superpowers/`. Each pair share
 | Workspace interface redesign | [Plan](documents/superpowers/plans/2026-11-21-07-workspace-interface-redesign.md) | [Spec](documents/superpowers/specs/2026-11-21-07-workspace-interface-redesign-design.md) |
 | Query performance and loading | [Plan](documents/superpowers/plans/2026-11-22-08-query-performance.md) | [Spec](documents/superpowers/specs/2026-11-22-08-query-performance-design.md) |
 | Mobile workspace and iPhone 12 support | [Plan](documents/superpowers/plans/2026-11-22-09-mobile-workspace.md) | [Spec](documents/superpowers/specs/2026-11-22-09-mobile-workspace-design.md) |
+| Scheduled and on-demand database backups | [Plan](documents/superpowers/plans/2026-11-23-11-database-backups.md) | [Spec](documents/superpowers/specs/2026-11-23-11-database-backups-design.md) |
 
 ## Run the staff registers locally
 
@@ -53,6 +54,8 @@ pnpm build
 Open **Deployments** with deployment, employee and partner read grants to inspect placements. Administrators can book active employees at active partners, extend planned dates, and record a final occupied day before today. Dates are inclusive. A completed placement retains its planned end. Overlapping employee periods return a conflict. The deployment migration reports existing conflicting IDs for review before adding its exclusion constraint.
 
 Open **Contract expiration** to see deployments that are expiring soon or overdue. The API checks on startup and at midnight Manila time. The lead time defaults to 14 calendar days. Administrators can manage the lead time.
+
+Set `BACKUP_DIR` to enable daily database backups at 7:00 AM Manila time when the API starts. Run `pnpm backup` for an on-demand archive. [Backup setup and restore](documents/cli-setup.md#back-up-and-restore-the-database)
 
 ### Project local database
 
